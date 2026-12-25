@@ -1,0 +1,58 @@
+{
+  "name": "video-metadata-tagger",
+  "productName": "Video Metadata Tagger",
+  "version": "1.0.0",
+  "description": "Rename video files and fill in their metadata (title, year, episode, cast and more) from TMDB, ready for Plex and Jellyfin.",
+  "author": { "name": "Brandon Ng", "url": "https://github.com/bng94" },
+  "homepage": "https://github.com/bng94/video-metadata-tagger",
+  "license": "MIT",
+  "main": "./out/main/index.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "install-electron --no",
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-parser.mts && node scripts/test-idquery.mts && node scripts/test-naming.mts && node scripts/test-nfo.mts && node scripts/test-linediff.mts && node scripts/test-library.mts && node scripts/test-namecheck.mts && node scripts/test-startfolder.mts && node scripts/test-verify.mts && node scripts/test-apply-report.mts && node scripts/test-companions.mts && node scripts/test-titles.mts && node scripts/test-pick.mts && node scripts/test-defaults.mts && node scripts/test-defaults-preview.mts && node scripts/test-problems.mts && node scripts/test-specials.mts",
+    "dist:win": "electron-vite build && electron-builder --win",
+    "dist:mac": "electron-vite build && electron-builder --mac"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "build": {
+    "appId": "com.videometadatatagger.app",
+    "productName": "Video Metadata Tagger",
+    "copyright": "Copyright © 2026 Brandon Ng",
+    "directories": { "output": "dist" },
+    "files": ["out/**/*", "package.json", "LICENSE"],
+    "asarUnpack": ["node_modules/ffmpeg-static/**", "node_modules/ffprobe-static/**"],
+    "win": { "target": ["nsis", "portable"] },
+    "portable": { "artifactName": "${productName} ${version} Portable.${ext}" },
+    "nsis": {
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh"
+    },
+    "mac": { "target": "dmg", "category": "public.app-category.video" }
+  }
+}
