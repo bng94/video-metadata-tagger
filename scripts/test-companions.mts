@@ -8,6 +8,16 @@ const cases: [string | undefined, string | undefined][] = [
   [name('Show.en.srt'), 'New.en.srt'],
   [name('Show.mp4.vsmeta'), 'New.mp4.vsmeta'],
   [name('Show-thumb.jpg'), 'New-thumb.jpg'],
+  // Audio tracks in files of their own, and the rest of Jellyfin's image names.
+  [name('Show.en.mp3'), 'New.en.mp3'],
+  [name('Show.commentary.en.ac3'), 'New.commentary.en.ac3'],
+  [name('Show-logo.png'), 'New-logo.png'],
+  [name('Show-clearlogo.png'), 'New-clearlogo.png'],
+  [name('Show-backdrop2.jpg'), 'New-backdrop2.jpg'],
+  [name('Show-disc.png'), 'New-disc.png'],
+  [name('Show-cover.jpg'), 'New-cover.jpg'],
+  [name('Show-trailer.mp4'), undefined],
+  [name('Show 2.mp3'), undefined],
   // Windows ignores letter case.
   [name('show.SRT'), 'New.SRT'],
   // Another video's files stay with it.

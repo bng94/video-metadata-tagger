@@ -47,8 +47,11 @@ const api: Api = {
   saveMapping: (m) => ipcRenderer.invoke('mappings:save', m),
   removeMapping: (title) => ipcRenderer.invoke('mappings:remove', title),
   folderMovePreview: (request) => ipcRenderer.invoke('folder:preview', request),
-  chooseExtras: (kind) => ipcRenderer.invoke('extras:choose', kind),
-  addExtras: (videoPath, extras, target) => ipcRenderer.invoke('extras:add', videoPath, extras, target),
+  chooseExtras: (kind, isOne) => ipcRenderer.invoke('extras:choose', kind, isOne),
+  subfolders: (dir) => ipcRenderer.invoke('folder:subfolders', dir),
+  readExtras: (dir) => ipcRenderer.invoke('extras:read', dir),
+  previewExtras: (steps) => ipcRenderer.invoke('extras:preview', steps),
+  applyExtras: (steps) => ipcRenderer.invoke('extras:apply', steps),
   uninstallInfo: () => ipcRenderer.invoke('app:uninstall-info'),
   uninstall: (shouldDeleteData) => ipcRenderer.invoke('app:uninstall', shouldDeleteData),
 }

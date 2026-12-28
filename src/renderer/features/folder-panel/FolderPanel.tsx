@@ -3,13 +3,13 @@
 // Everything here only changes the checked files in this folder, and nothing is written until
 // Review and apply, same as for single files.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { showModeOf, showPatternOf, type ShowMode } from '@shared/defaults'
 import { FIELD_GROUPS, type FieldId } from '@shared/fields'
 import { seasonStyleOf } from '@shared/folderNames'
 import { baseName, cleanSeasonLabel, idTag, libraryRootOf, parentDir, inPlace, seasonFolderName, showFolderName, withSeparator, type MoveOptions } from '@shared/library'
 import { DEFAULT_PATTERN, PATTERN_PRESETS, PATTERN_TOKENS } from '@shared/naming'
-import type { Extras, FolderMovePlan, FolderMoveRequest, Match, MediaFile } from '@/types'
+import type { FolderMovePlan, FolderMoveRequest, Match, MediaFile } from '@/types'
 import { canWriteField, changeCount, fieldWorthTicking, finalName, moveTarget, needsPartNfo, nfoKind, seasonOf, withFieldOn, withPattern, withStyle, type FileEdit, type LookupState } from '@utils/edits'
 import { folderMovePlaces, folderStatus, isSameFolder, movePlaces, withFolderMove } from '@utils/folders'
 import { isStraySpecial } from '@utils/specials'
@@ -22,6 +22,7 @@ import SettingRow from '@components/ui/SettingRow'
 import ViewButton from '@components/ui/ViewButton'
 import type { Problem } from '@shared/problems'
 import ChangeSummary from './ChangeSummary'
+import ExtrasRows, { type ExtrasPlace } from './ExtrasRows'
 import FolderProblems from './FolderProblems'
 import PatternField, { PATTERN_KEY } from './PatternField'
 
@@ -38,8 +39,8 @@ interface FolderPanelProps {
   /** Files that need review, by path. */
   problems: Map<string, Problem>
   onOpenFile: (path: string) => void
-  extras?: Extras
-  onExtras: (extras: Extras | undefined) => void
+  /** This folder's own theme music and backdrop videos. */
+  extras: ExtrasPlace
   /** Changes the edits of these files. */
   onUpdate: (paths: string[], change: (file: MediaFile, edit: FileEdit, match?: Match) => FileEdit) => void
   /** Ticks or unticks one file in the move table. */
@@ -299,17 +300,24 @@ const FolderPanel = (props: FolderPanelProps) => {
         : '…'
 
   // ---- Theme music and backdrops ----
-  /** They're copied next to a checked video, so without one they wait. */
-  const extrasWait = targets.some((f) => parentDir(f.path) === dir) ? '' : ' Waits until a file in this folder is checked.'
-  const pickExtras = async (kind: 'theme' | 'backdrops') => {
-    const picked = await window.api.chooseExtras(kind)
-    if (!picked.length) return
-    props.onExtras(kind === 'theme' ? { ...extras, theme: picked[0] } : { ...extras, backdrops: [...(extras?.backdrops ?? []), ...picked] })
-  }
-  const dropExtra = (kind: 'theme' | 'backdrops') => {
-    const next = { ...extras, [kind]: undefined }
-    props.onExtras(next.theme || next.backdrops?.length ? next : undefined)
-  }
+  /** Where most of the videos go, and a season's theme with them. */
+  const mainGroup = groups.length ? groups.reduce((most, g) => (g.count > most.count ? g : most)) : undefined
+  const added = extras.picks.filter((p) => p.path && !p.removes)
+  const newExtras = [
+    { kind: 'theme', name: 'Theme songs', item: 'song' },
+    { kind: 'backdrops', name: 'Theme videos', item: 'video' },
+    { kind: 'images', name: 'Backdrop images', item: 'image' },
+  ].flatMap(({ kind, ...line }) => {
+    const count = added.filter((p) => p.kind === kind).length
+    return count ? [{ ...line, count }] : []
+  })
+  /** What's added to this folder, in the tree of the Jellyfin layout. */
+  const extraLines = (level: number) =>
+    newExtras.map(({ name, item, count }, i) => (
+      <TreeLine key={name} level={level} mark={level > 1 && i === newExtras.length - 1 ? '└' : '├'}>
+        {name}  {plural(count, item)} added
+      </TreeLine>
+    ))
 
   const fieldRow = ({ id, label, worth, on, worthAll }: (typeof fieldStates)[number]) => (
     <tr key={id} className={on ? '' : 'off'}>
@@ -520,22 +528,16 @@ const FolderPanel = (props: FolderPanelProps) => {
                     {baseName(showDir)}
                     {plan?.isNewShowFolder ? '  (new)' : ''}
                   </TreeLine>
-                  {extras?.theme && (
-                    <TreeLine level={1} mark="├">
-                      theme{extras.theme.slice(extras.theme.lastIndexOf('.')).toLowerCase()}
-                    </TreeLine>
-                  )}
-                  {!!extras?.backdrops?.length && (
-                    <TreeLine level={1} mark="├">
-                      backdrops\  {plural(extras.backdrops.length, 'video')}
-                    </TreeLine>
-                  )}
+                  {extras.level !== 'season' && extraLines(1)}
                   {isTv &&
                     groups.map((g, i) => (
-                      <TreeLine key={g.to} level={1} mark={i === groups.length - 1 ? '└' : '├'}>
+                      <Fragment key={g.to}>
+                      <TreeLine level={1} mark={i === groups.length - 1 ? '└' : '├'}>
                         {baseName(g.to)}\  {plural(plan?.isWholeFolder ? files.length : g.count, 'video')}
                         {plan?.isWholeFolder ? ' and everything else in the folder' : g.inPlace === g.count ? ' (already there)' : g.inPlace ? ` (${g.inPlace} already there)` : ''}
                       </TreeLine>
+                      {extras.level === 'season' && g === mainGroup && extraLines(2)}
+                      </Fragment>
                     ))}
                 </div>
               )}
@@ -668,40 +670,7 @@ const FolderPanel = (props: FolderPanelProps) => {
           </SettingRow>
         )}
 
-        <SettingRow
-          name="Theme music"
-          detail={extras?.theme ? `Copies ${baseName(extras.theme)} into the show folder.${extrasWait}` : 'None. Optional, plays while you browse the show in Jellyfin.'}
-          control={
-            <Segmented
-              label="Theme music"
-              value={extras?.theme ? 'file' : 'none'}
-              onChange={(mode) => (mode === 'none' ? dropExtra('theme') : void pickExtras('theme'))}
-              options={[
-                { id: 'none', label: 'None' },
-                { id: 'file', label: extras?.theme ? 'Chosen (change…)' : 'Choose file…' },
-              ]}
-            />
-          }
-        />
-        <SettingRow
-          name="Backdrop videos"
-          detail={
-            extras?.backdrops?.length
-              ? `Copies ${extras.backdrops.map(baseName).join(', ')} into the show folder.${extras.theme ? ' Jellyfin plays these instead of the theme music.' : ''}${extrasWait}`
-              : 'None. Optional, plays behind the show in Jellyfin.'
-          }
-          control={
-            <Segmented
-              label="Backdrop videos"
-              value={extras?.backdrops?.length ? 'files' : 'none'}
-              onChange={(mode) => (mode === 'none' ? dropExtra('backdrops') : void pickExtras('backdrops'))}
-              options={[
-                { id: 'none', label: 'None' },
-                { id: 'files', label: extras?.backdrops?.length ? `${extras.backdrops.length} chosen (add…)` : 'Choose files…' },
-              ]}
-            />
-          }
-        />
+        <ExtrasRows {...extras} />
 
         <SettingRow
           name="Filenames"

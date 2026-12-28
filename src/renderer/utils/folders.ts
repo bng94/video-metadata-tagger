@@ -1,8 +1,9 @@
 // Grouping the file list by folder, and whether a folder already matches the Jellyfin layout.
 // Used by the file list and the folder panel.
 
+import { mostCommon } from '@shared/extras'
 import { isSeasonFolder } from '@shared/folderNames'
-import { baseName, inLayout, inPlace, parentDir, shouldMoveVideo, withSeparator, type MoveOptions } from '@shared/library'
+import { baseName, inLayout, inPlace, isLibraryFolder, parentDir, shouldMoveVideo, showFolderAbove, withSeparator, type MoveOptions, type MoveTarget } from '@shared/library'
 import type { MediaFile } from '@/types'
 import type { Match } from '@/types'
 import { moveTarget, type FileEdit, type LookupState } from './edits'
@@ -15,6 +16,52 @@ export const groupByFolder = (files: MediaFile[]): [string, MediaFile[]][] => {
     groups.set(dir, [...(groups.get(dir) ?? []), f])
   }
   return [...groups]
+}
+
+/** One folder in the file list. */
+export interface FolderRow {
+  dir: string
+  /** The videos directly in it. None in a series whose videos are all in season folders. */
+  group: MediaFile[]
+  /** For a season folder, or another one inside a show's folder: the series folder it's listed under. */
+  series?: string
+  /** For a series folder: its season folders that are listed. */
+  seasons: string[]
+}
+
+/**
+ * The folders to list. Season folders come under a row for their series, which also gives the series'
+ * own theme and backdrops a place. A folder that only happens to hold seasons of different shows
+ * ("Downloads") is no series, and neither is a whole library or the top of a drive.
+ */
+export const folderRows = (files: MediaFile[], targetOf: (file: MediaFile) => MoveTarget | undefined): FolderRow[] => {
+  const groups = new Map(groupByFolder(files))
+  const seasonsOf = new Map<string, string[]>()
+  for (const [dir, group] of groups) {
+    const above = parentDir(dir)
+    // Named as a season, or any other folder directly in its show's folder ("Mystic Force").
+    const isInSeries = isSeasonFolder(baseName(dir)) || group.some((f) => targetOf(f)?.kind === 'tv' && isSameFolder(showFolderAbove(f.path, targetOf(f)), above))
+    if (above && isInSeries && parentDir(above) && !isLibraryFolder(baseName(above)) && !isSeasonFolder(baseName(above))) seasonsOf.set(above, [...(seasonsOf.get(above) ?? []), dir])
+  }
+  for (const [above, seasons] of seasonsOf) {
+    const shows = seasons.flatMap((dir) => groups.get(dir)!.flatMap((f) => targetOf(f)?.base ?? []))
+    const main = mostCommon(shows)
+    // A stray wrong match or two doesn't make it a mixed folder.
+    if (shows.length && shows.filter((s) => s === main).length * 2 <= shows.length) seasonsOf.delete(above)
+  }
+  const rows: FolderRow[] = []
+  const listed = new Set<string>()
+  const addSeries = (dir: string) => {
+    if (listed.has(dir)) return
+    listed.add(dir)
+    const seasons = seasonsOf.get(dir) ?? []
+    rows.push({ dir, group: groups.get(dir) ?? [], seasons }, ...seasons.map((s) => ({ dir: s, group: groups.get(s)!, series: dir, seasons: [] })))
+  }
+  for (const dir of groups.keys()) {
+    const above = parentDir(dir)
+    addSeries(above && seasonsOf.get(above)?.includes(dir) ? above : dir)
+  }
+  return rows
 }
 
 /**

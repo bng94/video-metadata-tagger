@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApplyItem, FolderMovePlan, NameCheck, SharedName } from '@/types'
-import { baseName, parentDir, type MoveTarget } from '@shared/library'
+import { baseName, isInFolder, joinPath, parentDir, type MoveTarget } from '@shared/library'
+import { extrasHome, type ExtraStep, type PickedExtras } from '@shared/extras'
 import Dialog from '@components/ui/Dialog'
 import MoveTable, { type MoveRow } from '@components/ui/MoveTable'
 import { fieldChanges, isRenamed } from '@utils/describeItem'
 import { folderMovePlaces, movePlaces } from '@utils/folders'
 import type { FieldValues } from '@shared/fields'
+import ExtrasTable from './ExtrasTable'
 import ReviewTable from './ReviewTable'
 import { useNfoChanges, type NfoChange } from './useNfoChanges'
 
@@ -16,10 +18,8 @@ interface ConfirmDialogProps {
   current: Map<string, FieldValues>
   /** Checked files with nothing to change, which are left alone. */
   unchanged: number
-  /** Folders with theme music or backdrops to copy in. */
-  extraFolders: number
-  /** Names of folders whose theme music or backdrops wait, because nothing in them is checked. */
-  waitingExtras: string[]
+  /** Theme music and backdrop videos to add, by folder. */
+  extras: PickedExtras[]
   /** Each file's show or movie, by path, to find the rest of its series on disk. */
   targets: Map<string, MoveTarget | undefined>
   /** Checked parts of multi-part episodes that wouldn't get a clean .nfo title. */
@@ -78,9 +78,6 @@ const folderLine = (dir: string, plan: FolderMovePlan | undefined, videos: numbe
   return `${videos} videos move one by one${plan.reason ? `: ${plan.reason}` : ''}`
 }
 
-/** "a.mp4 and b.m4v" */
-const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
-
 /** What sharing a name means for these videos. */
 const sharedLine = ({ kind, paths, taker }: SharedName): string => {
   if (kind === 'parting') return `Only one can keep the subtitles, .nfo and artwork they share. ${taker ? `${baseName(taker)} takes them.` : ''}`
@@ -88,7 +85,7 @@ const sharedLine = ({ kind, paths, taker }: SharedName): string => {
   return `They ${paths.length === 2 ? 'both' : 'all'} use the same subtitles, .nfo and artwork, and Jellyfin may list the episode twice.`
 }
 
-const ConfirmDialog = ({ items, current, unchanged, extraFolders, waitingExtras, targets, partsWithoutNfo, onNfoForParts, spotConflicts, onKeepFirstSpots, onCancel, onConfirm }: ConfirmDialogProps) => {
+const ConfirmDialog = ({ items, current, unchanged, extras, targets, partsWithoutNfo, onNfoForParts, spotConflicts, onKeepFirstSpots, onCancel, onConfirm }: ConfirmDialogProps) => {
   const [filter, setFilter] = useState<Filter>('all')
   const review = useRef<HTMLDivElement>(null)
   /** Opens a tab at its top, also from far down another one. */
@@ -127,6 +124,20 @@ const ConfirmDialog = ({ items, current, unchanged, extraFolders, waitingExtras,
     const to = plan?.isWholeFolder ? plan.to : plan?.groups?.find((g) => g.paths.includes(item.path))?.to
     return to ? movePlaces({ from: parentDir(item.path) ?? '', to, isTv: item.move?.kind === 'tv' }).to : '…'
   }
+  /** The folder a video ends up in, for the theme music and backdrops that go with it. */
+  const whereIs = (path: string): string => {
+    for (const [dir, plan] of Object.entries(plans)) {
+      if (plan.error || !movingByDir.has(dir)) continue
+      if (plan.isWholeFolder && plan.to && isInFolder(path, dir)) return plan.to + path.slice(dir.length)
+      const to = !plan.isWholeFolder && plan.groups?.find((g) => g.paths.includes(path))?.to
+      if (to) return joinPath(to, baseName(path))
+    }
+    return path
+  }
+  const extraSteps: ExtraStep[] = extras.map(({ dir, level, videos, picks }) => {
+    const home = extrasHome({ dir, level, videos, whereIs })
+    return { dir: home, was: plans[dir]?.isWholeFolder && plans[dir].to === home ? dir : undefined, picks }
+  })
   const nfoChanges = useNfoChanges(items, filter === 'nfo')
 
   // Names that clash or are shared, looked for in the whole series on disk, opened here or not.
@@ -171,7 +182,7 @@ const ConfirmDialog = ({ items, current, unchanged, extraFolders, waitingExtras,
     })
   })
 
-  const hasAnything = items.length > 0 || extraFolders > 0
+  const hasAnything = items.length > 0 || extras.length > 0
   /** What every tab's table shares: its files, and the ones that are skipped. */
   const common = {
     items: items.filter(FILTERS.find((f) => f.id === filter)?.has ?? (() => false)),
@@ -197,19 +208,14 @@ const ConfirmDialog = ({ items, current, unchanged, extraFolders, waitingExtras,
           </button>
           {hasAnything && (
             <button className="btn primary" onClick={onConfirm} autoFocus>
-              {!items.length ? 'Copy theme and backdrops' : items.length > takenCount ? `Apply to ${plural(items.length - takenCount, 'file')}` : 'Apply'}
+              {!items.length ? 'Apply' : items.length > takenCount ? `Apply to ${plural(items.length - takenCount, 'file')}` : 'Apply'}
             </button>
           )}
         </>
       }
     >
       {!hasAnything && <p className="muted">Nothing to apply: the checked files already match.</p>}
-      {extraFolders > 0 && <p className="small">Theme music and backdrops get copied into {extraFolders === 1 ? 'the show folder' : plural(extraFolders, 'show folder')}.</p>}
-      {waitingExtras.length > 0 && (
-        <p className="small muted">
-          The theme music or backdrops for {listed(waitingExtras.map((n) => `"${n}"`))} wait for next time, because no file there is checked.
-        </p>
-      )}
+      {extraSteps.length > 0 && <ExtrasTable steps={extraSteps} />}
       {takenCount > 0 && (
         <div className="note">
           {plural(takenCount, 'file')} won't be changed, because another video has {takenCount === 1 ? 'its' : 'their'} new name. {takenCount === 1 ? "It's" : "They're"} marked below.

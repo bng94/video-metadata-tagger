@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ApplyItem, ApplyResult, ApplyStep, Extras, FolderMove, Match, MatchOverride, MediaFile, TokenStatus } from '@/types'
-import { baseName, isInFolder, parentDir, type MoveChoice, type MoveOptions } from '@shared/library'
+import type { ApplyItem, ApplyResult, ApplyStep, FolderMove, Match, MatchOverride, MediaFile, TokenStatus } from '@/types'
+import { extrasHome, extrasLevel, ownerOf, type ExtraPick, type FoundExtras, type PickedExtras, type PlannedExtra } from '@shared/extras'
+import { isSeasonFolder } from '@shared/folderNames'
+import { companionName } from '@shared/companions'
+import { baseName, isInFolder, joinPath, parentDir, type MoveChoice, type MoveOptions } from '@shared/library'
 import { readDefaults, type Defaults } from '@shared/defaults'
 import { mergeResults, partsOf, pathNow, remainingItem } from '@shared/applyReport'
 import ApplyDialog, { type ApplyPhase, type ApplyProblem, type ApplyReport, type CurrentFile } from '@features/review/ApplyDialog'
 import ConfirmDialog from '@features/review/ConfirmDialog'
 import DetailPane from '@features/file-detail/DetailPane'
 import FileList from '@features/file-list/FileList'
+import type { ExtrasPlace } from '@features/folder-panel/ExtrasRows'
 import FolderPanel from '@features/folder-panel/FolderPanel'
+import SeriesPanel from '@features/folder-panel/SeriesPanel'
 import MatchDialog from '@features/match/MatchDialog'
 import SettingsDialog from '@features/settings/SettingsDialog'
 import { missingChanges } from '@shared/verify'
 import { applyTheme, initialTheme, type Theme } from '@utils/theme'
 import { describeItem } from '@utils/describeItem'
 import { errorText } from '@utils/errorText'
-import { folderStatus, withFolderMove } from '@utils/folders'
+import { folderRows, folderStatus, placeName, withFolderMove } from '@utils/folders'
 import { findDone, findProblems } from '@utils/problems'
 import { placeSpecials } from '@utils/specials'
+import { useVersionNames } from '@utils/versions'
 import { afterApplying, changeCount, editFromMatch, followFolderFields, followFolderName, hasChanges, hasOpenSpotConflict, moveTarget, needsPartNfo, seasonOf, toApplyItem, withEarlierChoices, withFirstSpot, type FileEdit, type LookupState } from '@utils/edits'
 
 const LOOKUP_PARALLEL = 4
@@ -25,7 +31,16 @@ const DEFAULTS_KEY = 'defaults'
 const DISMISSED_KEY = 'dismissedTips'
 
 /** What's loaded: a whole folder, or files picked one by one. */
-type Source = { kind: 'folder'; path: string } | { kind: 'files'; paths: string[] }
+type Source = ({ kind: 'folder'; path: string } | { kind: 'files'; paths: string[] }) & {
+  /** Other folders of the series that were added from its panel. */
+  added?: string[]
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+
+/** Both lists in the scan's order, each file once. */
+const mergeFiles = (list: MediaFile[], more: MediaFile[]): MediaFile[] =>
+  more.length ? [...new Map([...list, ...more].map((f) => [f.path.toLowerCase(), f])).values()].sort((a, b) => byName(a.path, b.path)) : list
 
 /** What a scan carries over from the one before, by lowercase path. Nothing: everything starts fresh. */
 interface ScanMemory {
@@ -34,7 +49,7 @@ interface ScanMemory {
   /** Edits whose choices (checked, name style, fields left out) go on top of the new match. */
   choices?: Map<string, FileEdit>
   /** Theme music and backdrops still to be copied, by folder. */
-  extras?: Record<string, Extras>
+  extras?: Record<string, ExtraPick[]>
 }
 
 type ApplyOutcome = Awaited<ReturnType<typeof window.api.apply>>
@@ -53,7 +68,8 @@ interface Attempt {
   unlisted?: Applied
   /** What went wrong with theme music and backdrops. */
   notes: string[]
-  haveExtrasCopied: boolean
+  /** The theme music and backdrops that were added. */
+  extras: PlannedExtra[]
   nowShowing?: string
 }
 
@@ -62,10 +78,25 @@ const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '')
 /** Toolbar text for the loaded source. */
 const sourceLabel = (src: Source | undefined): string => {
   if (!src) return 'No folder or files selected'
+  if (src.added?.length) return `${sourceLabel({ ...src, added: undefined })} + ${src.added.length} more ${src.added.length === 1 ? 'folder' : 'folders'}`
   if (src.kind === 'folder') return src.path
   if (src.paths.length === 1) return src.paths[0]
   const dirs = new Set(src.paths.map(dirOf))
   return dirs.size === 1 ? `${src.paths.length} files in ${[...dirs][0]}` : `${src.paths.length} files from ${dirs.size} folders`
+}
+
+/** The theme music and backdrops that were added, by folder, e.g. ["Theme song added to Severance (2022)\\Season 2"]. */
+const describeExtras = (done: PlannedExtra[]): string[] => {
+  const counts = new Map<string, number>()
+  for (const { kind, path, removes, renames, dir } of done) {
+    const where = !path && removes ? ownerOf(removes) : dir
+    const what = `${kind === 'theme' ? 'Theme song' : kind === 'images' ? 'Backdrop image' : 'Theme video'}|${renames ? 'renamed in' : !path ? 'deleted from' : removes ? 'replaced in' : 'added to'} ${placeName(where, isSeasonFolder(baseName(where)))}`
+    counts.set(what, (counts.get(what) ?? 0) + 1)
+  }
+  return [...counts].map(([key, n]) => {
+    const [what, where] = key.split('|')
+    return `${n === 1 ? what : `${n} ${what.toLowerCase()}s`} ${where}`
+  })
 }
 
 /** What was done to these videos, also when it wasn't everything, e.g. ["4 files renamed", "Details written to 4 files"]. */
@@ -130,7 +161,9 @@ const App = () => {
   const [moveOpts, setMoveOptsState] = useState<MoveOptions>({ showPattern: defaults.showPattern })
   // runLookup is created once, so it reads the current naming from here.
   /** With the specials that stay with their season placed there. That depends on the files around them. */
-  const edits = useMemo(() => placeSpecials({ files, lookups, edits: ownEdits, opts: moveOpts }), [files, lookups, ownEdits, moveOpts])
+  const placed = useMemo(() => placeSpecials({ files, lookups, edits: ownEdits, opts: moveOpts }), [files, lookups, ownEdits, moveOpts])
+  /** And with the versions of a movie named after their folder. */
+  const edits = useVersionNames({ files, lookups, edits: placed, opts: moveOpts })
   const moveOptsRef = useRef(moveOpts)
   moveOptsRef.current = moveOpts
   /**
@@ -174,7 +207,7 @@ const App = () => {
   /** The file list shows only the files that need review. */
   const [isOnlyProblems, setIsOnlyProblems] = useState(false)
   /** Theme music and backdrops to copy in, by folder. */
-  const [extras, setExtras] = useState<Record<string, Extras>>({})
+  const [extras, setExtras] = useState<Record<string, ExtraPick[]>>({})
   /** Set while Review is open: the files that were checked when it opened. A match that comes in meanwhile doesn't join them. */
   const [reviewing, setReviewing] = useState<Set<string>>()
   /** The apply dialog: open from confirming until the user closes it. */
@@ -257,6 +290,18 @@ const App = () => {
     }
   }, [])
 
+  /** Looks files up a few at a time, until another scan starts. */
+  const lookUpAll = useCallback(
+    async ({ id, list }: { id: number; list: MediaFile[] }) => {
+      const queue = [...list]
+      const worker = async () => {
+        for (let f = queue.shift(); f && id === scanId.current; f = queue.shift()) await runLookup(f)
+      }
+      await Promise.all(Array.from({ length: LOOKUP_PARALLEL }, worker))
+    },
+    [runLookup],
+  )
+
   const scan = useCallback(
     async (src: Source, { kept = new Map(), choices = new Map(), extras: extrasLeft = {} }: ScanMemory = {}): Promise<MediaFile[]> => {
       const id = ++scanId.current
@@ -267,7 +312,11 @@ const App = () => {
         let found: MediaFile[] = []
         let lockedNow = new Set<string>()
         try {
-          const read = await reading
+          // An added folder that's gone by now is left out, rather than stopping the scan.
+          const extra = await Promise.all((src.added ?? []).map((dir) => window.api.scan(dir, isRecursive).catch(() => [])))
+          // The same goes for the opened folder, while there are videos from an added one to show.
+          const main = extra.some((list) => list.length) ? await reading.catch(() => []) : await reading
+          const read = mergeFiles(main, extra.flat())
           lockedNow = new Set(await window.api.lockStatus(read.map((f) => f.path)))
           found = read
         } catch (err) {
@@ -290,18 +339,48 @@ const App = () => {
         setSelected((cur) => (found.some((f) => f.path === cur) ? cur : found[0]?.path))
         setSelectedFolder((cur) => (cur !== undefined && found.some((f) => isInFolder(parentDir(f.path) ?? '', cur)) ? cur : undefined))
         // Look files up a few at a time; results fill in as they arrive. Locked files are skipped until unlocked.
-        const queue = found.filter((f) => !lockedNow.has(f.path) && !kept.has(f.path.toLowerCase()))
-        const worker = async () => {
-          for (let f = queue.shift(); f && id === scanId.current; f = queue.shift()) await runLookup(f)
-        }
-        await Promise.all(Array.from({ length: LOOKUP_PARALLEL }, worker))
+        await lookUpAll({ id, list: found.filter((f) => !lockedNow.has(f.path) && !kept.has(f.path.toLowerCase())) })
         return found
       } finally {
         if (id === scanId.current) setIsScanning(false)
       }
     },
-    [isRecursive, runLookup],
+    [isRecursive, lookUpAll],
   )
+
+  /**
+   * Scans other folders of a series and adds their videos to the list. What's already listed isn't read
+   * again and keeps everything set for it. Gives back the folders that couldn't be opened.
+   */
+  const addFolders = async (dirs: string[]): Promise<string[]> => {
+    if (!source) return []
+    // The same scan goes on, so lookups that are still running aren't dropped.
+    const id = scanId.current
+    setIsScanning(true)
+    try {
+      const failed: string[] = []
+      const read = await Promise.all(
+        dirs.map((dir) =>
+          window.api.scan(dir, isRecursive).catch((): MediaFile[] => {
+            failed.push(dir)
+            return []
+          }),
+        ),
+      )
+      const listed = new Set(files.map((f) => f.path.toLowerCase()))
+      const fresh = read.flat().filter((f) => !listed.has(f.path.toLowerCase()))
+      const lockedNow = new Set(await window.api.lockStatus(fresh.map((f) => f.path)))
+      if (id !== scanId.current) return []
+      const opened = dirs.filter((dir) => !failed.includes(dir))
+      setSource((src) => src && { ...src, added: [...new Set([...(src.added ?? []), ...opened])] })
+      setFiles((all) => mergeFiles(all, fresh))
+      setLocked((all) => new Set([...all, ...lockedNow]))
+      void lookUpAll({ id, list: fresh.filter((f) => !lockedNow.has(f.path)) })
+      return failed
+    } finally {
+      if (id === scanId.current) setIsScanning(false)
+    }
+  }
 
   /** Reads the same folder or files again. Checks and choices stay; names and values typed by hand start over. */
   const rescan = () => {
@@ -601,7 +680,7 @@ const App = () => {
       whole: before ? join(before.whole) : now,
       unlisted: before?.unlisted ? join(before.unlisted) : now,
       notes: before?.notes ?? [],
-      haveExtrasCopied: !!before?.haveExtrasCopied,
+      extras: before?.extras ?? [],
       nowShowing: before?.nowShowing,
     }
     attempt.current = next
@@ -614,7 +693,7 @@ const App = () => {
   }
 
   /** Puts the result of everything applied so far in the dialog. `byPath` has the files as read back, if they were. */
-  const showReport = ({ attempt: { whole, notes: extraNotes, haveExtrasCopied, nowShowing }, list, byPath, notes = [] }: { attempt: Attempt; list: MediaFile[]; byPath?: Map<string, MediaFile>; notes?: string[] }) => {
+  const showReport = ({ attempt: { whole, notes: extraNotes, extras: extrasDone, nowShowing }, list, byPath, notes = [] }: { attempt: Attempt; list: MediaFile[]; byPath?: Map<string, MediaFile>; notes?: string[] }) => {
     const itemOf = new Map(whole.items.map((i) => [i.path, i]))
     /** The file as the list has it now, which is what the next try has to go by. */
     const listed = (r: ApplyResult) => {
@@ -649,7 +728,7 @@ const App = () => {
       if (!missing.length) good.push({ item, result })
     }
     const changes = describeChanges(good)
-    if (haveExtrasCopied) changes.push('Theme music and backdrops copied')
+    changes.push(...describeExtras(extrasDone))
     const known = byPath ? [...byPath.values()].map((f) => f.path) : whole.results.map(pathNow)
     setRun((r) => r && {
       ...r,
@@ -673,19 +752,21 @@ const App = () => {
     // The list still has the files as they were before these, which can be more than one try.
     const { results: res, folders } = current.unlisted ?? current.whole
     const isOffline = outcome.results.some((r) => r.reason === 'offline')
-    // Theme music and backdrops are left for next time if the user stops partway, or if nothing in their folder is checked.
-    let extrasToCopy = Object.entries(extras)
-    const extrasLeft: Record<string, Extras> = {}
-    if (outcome.isCancelled || isOffline) {
-      for (const [dir, ex] of extrasToCopy) extrasLeft[dir] = ex
-      extrasToCopy = []
-    }
+    // Theme music and backdrops wait if the user stops partway, or if a video of their folder couldn't be
+    // moved: they'd land in the folder it was supposed to leave.
+    const wasMoving = new Set(current.whole.items.filter((i) => i.move).map((i) => i.path))
+    const stuck = new Set(res.filter((r) => !r.isOk && !r.done?.includes('move') && !r.isMovedWithFolder && wasMoving.has(r.path)).map((r) => r.path))
+    const isWaiting = (ex: PickedExtras) => !!outcome.isCancelled || isOffline || ex.videos.some((v) => stuck.has(v.path))
+    const extrasToAdd = pickedExtras.filter((ex) => !isWaiting(ex))
+    const extrasLeft = pickedExtras.filter(isWaiting)
+    // Only said about this try: the next one may add them.
+    const waitingNotes = extrasLeft.length && !outcome.isCancelled && !isOffline ? [`Themes and backdrops for ${extrasLeft.map((ex) => baseName(ex.dir)).join(', ')} wait until the videos there have moved.`] : []
 
-    const isUntouched = !folders.length && !extrasToCopy.length && !res.some((r) => r.isOk || r.newPath || r.done?.length)
+    const isUntouched = !folders.length && !extrasToAdd.length && !res.some((r) => r.isOk || r.newPath || r.done?.length)
     if (isUntouched || isOffline) {
       // Nothing to read again, or no drive to read it from: that would only empty the list.
       if (isUntouched) current.unlisted = undefined
-      showReport({ attempt: current, list: files, notes: isUntouched ? [] : ['The list still shows the files as they were. If you click Done, use Rescan once the drive is back.'] })
+      showReport({ attempt: current, list: files, notes: isUntouched ? waitingNotes : ['The list still shows the files as they were. If you click Done, use Rescan once the drive is back.'] })
       return
     }
 
@@ -697,6 +778,18 @@ const App = () => {
       }
       return p
     }
+    const nowAt = (p: string) => newPathOf.get(p) ?? throughFolders(p)
+    /** Where a picture is now: one named after a video, like "Akira-backdrop.jpg", went along with its new name. */
+    const withItsVideo = (p: string) => {
+      const others = files.filter((f) => parentDir(f.path) === parentDir(p)).map((f) => baseName(f.path))
+      for (const [from, to] of newPathOf) {
+        const name = parentDir(from) === parentDir(p) && companionName({ name: baseName(p), oldName: baseName(from), newName: baseName(to), otherVideos: others })
+        if (name) return joinPath(parentDir(to) ?? '', name)
+      }
+      return throughFolders(p)
+    }
+    /** A theme or backdrop change, with its files where they are now. */
+    const followed = (p: ExtraPick): ExtraPick => ({ ...p, path: p.path && throughFolders(p.path), removes: p.removes && withItsVideo(p.removes), renames: p.renames && withItsVideo(p.renames) })
 
     // A file's own Move choice follows it to its new name or folder.
     for (const r of res) {
@@ -706,27 +799,22 @@ const App = () => {
       moveChoices.current.set(r.newPath.toLowerCase(), choice)
     }
 
-    // Theme music and backdrops go in the show folder the folder's files ended up in.
-    if (extrasToCopy.length) setRun((r) => r && { ...r, phase: 'extras' })
-    for (const [dir, ex] of extrasToCopy) {
-      // A folder whose videos had nothing else to change still gets its extras, next to a checked video.
-      const done = res.find((r) => r.isOk && parentDir(r.path) === dir)
-      const video = done ? pathNow(done) : checked.find((f) => parentDir(f.path) === dir)?.path
-      if (!video) {
-        extrasLeft[dir] = ex
-        continue
-      }
-      const from = done?.path ?? video
-      const warning = await window.api.addExtras(throughFolders(video), ex, targetOf(from)).catch(errorText)
-      if (warning) current.notes = [...current.notes, warning]
-      else current.haveExtrasCopied = true
+    // Theme music and backdrops go where the folder's videos ended up.
+    if (extrasToAdd.length) {
+      setRun((r) => r && { ...r, phase: 'extras' })
+      const steps = extrasToAdd.map(({ dir, level, videos, picks }) => ({
+        dir: extrasHome({ dir, level, videos, whereIs: nowAt }),
+        picks: picks.map(followed),
+      }))
+      const { done, warnings } = await window.api.applyExtras(steps).catch((err) => ({ done: [], warnings: [`Themes and backdrops weren't changed: ${errorText(err)}`] }))
+      current.extras = [...current.extras, ...done]
+      current.notes = [...current.notes, ...warnings]
     }
 
     // Every file keeps its check, match and edits. The ones just applied only drop what's now done.
     const resultOf = new Map(res.map((r) => [r.path, r]))
     /** Files whose move is done, on this try or an earlier one, by where they are now. */
     const moved = new Set(current.whole.results.filter((r) => r.isMovedWithFolder || r.done?.includes('move')).map((r) => pathNow(r).toLowerCase()))
-    const nowAt = (p: string) => newPathOf.get(p) ?? throughFolders(p)
     const movedTo = new Map(files.map((f) => [f.path.toLowerCase(), nowAt(f.path).toLowerCase()]))
     if (dismissed.current.size) setDismissed(new Map([...dismissed.current].map(([p, what]) => [movedTo.get(p) ?? p, what])))
     // Files still being looked up have no edit yet: their choices are the ones from before the last scan.
@@ -750,15 +838,21 @@ const App = () => {
         const isFolderMoving = moved.has(path.toLowerCase()) ? startedWith.current.isMoving : edit.isFolderMoving
         kept.set(path.toLowerCase(), { match, edit: withFolderMove({ path, edit: next, match, opts: moveOpts, isFolderMoving }) })
       }
-      return scan(src, { kept, choices, extras: Object.fromEntries(Object.entries(extrasLeft).map(([dir, ex]) => [throughFolders(dir), ex])) })
+      return scan(src, { kept, choices, extras: Object.fromEntries(extrasLeft.map(({ dir, picks }) => [throughFolders(dir), picks.map(followed)])) })
     }
 
     // Read everything again. A source folder that was itself renamed is opened at its new path.
     setRun((r) => r && { ...r, phase: 'rescanning' })
     const folderBefore = selectedFolder
     let next: Source | undefined = source
-    if (source?.kind === 'folder') next = { kind: 'folder', path: throughFolders(source.path) }
-    if (source?.kind === 'files') next = { kind: 'files', paths: source.paths.map((p) => newPathOf.get(p) ?? throughFolders(p)) }
+    // Folders added from a series' panel are followed too, and so are videos that left a folder in the list.
+    const addedNow = source?.added?.map(throughFolders)
+    const isListed = (path: string) =>
+      (source?.kind === 'folder' && isInFolder(path, throughFolders(source.path))) || (source?.kind === 'files' && source.paths.some((p) => nowAt(p) === path)) || !!addedNow?.some((dir) => isInFolder(path, dir))
+    const leftFor = addedNow ? res.flatMap((r) => (r.isOk && r.newPath && !isListed(r.newPath) ? (parentDir(r.newPath) ?? []) : [])) : []
+    const added = addedNow && [...new Set([...addedNow, ...leftFor])]
+    if (source?.kind === 'folder') next = { kind: 'folder', path: throughFolders(source.path), added }
+    if (source?.kind === 'files') next = { kind: 'files', paths: source.paths.map((p) => newPathOf.get(p) ?? throughFolders(p)), added }
     let found = next ? await readAgain(next) : []
     // Videos moved one by one out of the folder that was open: follow them if they all went to one place.
     if (next?.kind === 'folder' && !found.length) {
@@ -767,6 +861,12 @@ const App = () => {
         next = { kind: 'folder', path: dests[0] }
         found = await readAgain(next)
       }
+    }
+    // Everything left the opened folder, but the added ones have videos: the first of those takes its place.
+    const hasVideos = (dir: string) => found.some((f) => isInFolder(f.path, dir))
+    if (next?.kind === 'folder' && next.added && found.length && !hasVideos(next.path)) {
+      const [path, ...added] = next.added.filter(hasVideos)
+      if (path) next = { kind: 'folder', path, added }
     }
     if (next) {
       setSource(next)
@@ -789,7 +889,7 @@ const App = () => {
     const byPath = new Map(found.map((f) => [f.path.toLowerCase(), f]))
     const elsewhere = current.whole.results.filter((r) => (r.isOk || r.newPath) && !byPath.has(pathNow(r).toLowerCase())).map(pathNow)
     if (elsewhere.length) for (const f of await window.api.readFiles(elsewhere)) byPath.set(f.path.toLowerCase(), f)
-    showReport({ attempt: current, list: found, byPath })
+    showReport({ attempt: current, list: found, byPath, notes: waitingNotes })
   }
 
   /** Stops applying. The file in progress is let go unchanged, the rest aren't started, then the folder is read again. */
@@ -804,9 +904,53 @@ const App = () => {
   const siblingDir = selectedFile ? parentDir(selectedFile.path) : undefined
   /** Files a folder's new match goes to. Locked ones can't be changed. */
   const matchable = folderFiles.filter((f) => !locked.has(f.path))
-  /** Folders with theme music or backdrops picked, by whether a checked file there lets them be copied. */
-  const extraDirs = Object.keys(extras)
-  const waitingExtras = extraDirs.filter((dir) => !checked.some((f) => parentDir(f.path) === dir))
+  const listedFolders = folderRows(files, (f) => targetOf(f.path))
+  const seasonsIn = (dir: string) => listedFolders.find((f) => f.dir === dir)?.seasons ?? []
+  /** The videos that decide what a folder's theme is for: a season's own, everything in a series. */
+  const placedIn = (list: MediaFile[]) => list.map((f) => ({ path: f.path, target: targetOf(f.path) }))
+  const levelOf = (dir: string) => extrasLevel({ dir, videos: placedIn(files.filter((f) => parentDir(f.path) === dir)), hasSeasons: seasonsIn(dir).length > 0 })
+  const pickedExtras: PickedExtras[] = Object.entries(extras).map(([dir, picks]) => {
+    const level = levelOf(dir) ?? 'folder'
+    return { dir, level, picks, videos: placedIn(files.filter((f) => (level === 'series' ? isInFolder(f.path, dir) : parentDir(f.path) === dir))) }
+  })
+  const setPicks = (dir: string, picks: ExtraPick[]) =>
+    setExtras((all) => {
+      const { [dir]: _old, ...rest } = all
+      return picks.length ? { ...rest, [dir]: picks } : rest
+    })
+  // What's in the open folder, read again after a scan and when the app comes back to the front.
+  const [foundExtras, setFoundExtras] = useState<{ dir: string; found: FoundExtras }>()
+  useEffect(() => {
+    if (selectedFolder === undefined) return
+    let isLive = true
+    const read = () =>
+      void window.api.readExtras(selectedFolder).then(
+        (found) => isLive && setFoundExtras({ dir: selectedFolder, found }),
+        () => isLive && setFoundExtras({ dir: selectedFolder, found: { theme: [], backdrops: [], images: [], isUnreadable: true } }),
+      )
+    read()
+    window.addEventListener('focus', read)
+    return () => {
+      isLive = false
+      window.removeEventListener('focus', read)
+    }
+  }, [selectedFolder, files])
+  const extrasPlace = (dir: string): ExtrasPlace => ({
+    dir,
+    level: levelOf(dir),
+    season: seasonsIn(dir).length ? undefined : placedIn(files.filter((f) => parentDir(f.path) === dir)).find((v) => v.target?.season !== undefined)?.target?.season,
+    found: foundExtras?.dir === dir ? foundExtras.found : undefined,
+    picks: extras[dir] ?? [],
+    onPicks: (picks) => setPicks(dir, picks),
+    isBusy: !!reviewing || !!run,
+  })
+  /** Whether a whole folder was scanned. One with only some files picked wasn't. */
+  const isScanned = (dir: string) => {
+    const isWhole = source?.kind === 'folder' && (source.path.toLowerCase() === dir.toLowerCase() || (isRecursive && isInFolder(dir, source.path)))
+    return isWhole || !!source?.added?.some((d) => d.toLowerCase() === dir.toLowerCase())
+  }
+  /** A series whose videos are all in its season folders. */
+  const isSeriesOpen = selectedFolder !== undefined && seasonsIn(selectedFolder).length > 0 && !folderFiles.some((f) => parentDir(f.path) === selectedFolder)
 
   return (
     <div className="app">
@@ -842,6 +986,7 @@ const App = () => {
       <main className="body" inert={!!run}>
         <FileList
           files={files}
+          folders={listedFolders}
           lookups={lookups}
           edits={edits}
           locked={locked}
@@ -860,7 +1005,23 @@ const App = () => {
           onToggleMany={(paths, isIncluded) => updateEdits(paths, (e) => ({ ...e, isIncluded, isCheckPicked: true }))}
         />
         <section className="detail">
-          {selectedFolder !== undefined && folderFiles.length ? (
+          {selectedFolder !== undefined && isSeriesOpen ? (
+            <SeriesPanel
+              key={selectedFolder}
+              seasons={seasonsIn(selectedFolder).map((dir) => ({ dir, files: files.filter((f) => parentDir(f.path) === dir) }))}
+              lookups={lookups}
+              edits={edits}
+              locked={locked}
+              moveOpts={moveOpts}
+              extras={extrasPlace(selectedFolder)}
+              countIn={(dir) => files.filter((f) => isInFolder(f.path, dir)).length}
+              isScanned={isScanned}
+              isScanning={isScanning}
+              onScan={addFolders}
+              onOpenFolder={setSelectedFolder}
+              onUpdate={updateWith}
+            />
+          ) : selectedFolder !== undefined && folderFiles.length ? (
             <FolderPanel
               key={selectedFolder}
               dir={selectedFolder}
@@ -873,15 +1034,7 @@ const App = () => {
               startingPattern={startedWith.current.pattern}
               problems={problems}
               onOpenFile={openFile}
-              extras={extras[selectedFolder]}
-              onExtras={(ex) =>
-                setExtras((all) => {
-                  const next = { ...all }
-                  if (ex) next[selectedFolder] = ex
-                  else delete next[selectedFolder]
-                  return next
-                })
-              }
+              extras={extrasPlace(selectedFolder)}
               onUpdate={updateWith}
               onMoving={setMoving}
               onFollowFolder={(paths) => paths.forEach((p) => setMoveChoice(p, undefined))}
@@ -941,7 +1094,7 @@ const App = () => {
         >
           {lockable.length === 1 ? 'Lock 1 file' : `Lock ${lockable.length} files`}
         </button>
-        <button className="btn primary" disabled={!checked.length || !!progress} onClick={() => openReview()}>
+        <button className="btn primary" disabled={(!checked.length && !pickedExtras.length) || !!progress} onClick={() => openReview()}>
           Review and apply
         </button>
       </footer>
@@ -997,8 +1150,7 @@ const App = () => {
           items={reviewItems}
           current={new Map(files.map((f) => [f.path, f.current]))}
           unchanged={[...reviewing].filter((p) => !reviewItems.some((i) => i.path === p)).length}
-          extraFolders={extraDirs.length - waitingExtras.length}
-          waitingExtras={waitingExtras.map(baseName)}
+          extras={pickedExtras}
           targets={new Map(reviewItems.map((i) => [i.path, targetOf(i.path)]))}
           partsWithoutNfo={reviewParts.length}
           onNfoForParts={() => turnOnNfo(reviewParts)}

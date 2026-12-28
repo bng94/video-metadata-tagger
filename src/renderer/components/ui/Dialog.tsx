@@ -25,6 +25,10 @@ const Dialog = ({ title, icon, subtitle, onClose, isWide, isTable, isBusy, foote
   useEffect(() => {
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus()
   }, [])
+  // A button that's gone after it was clicked (Undo) takes the focus with it, and Escape would do nothing.
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) ref.current?.focus()
+  })
   return (
     <div
       ref={ref}

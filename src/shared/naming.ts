@@ -27,6 +27,10 @@ export interface Naming {
   isForeign?: boolean
   /** For one part of a multi-part episode: the part number and TMDB's own title, e.g. 1 and "Broken Spell (1)". */
   part?: { number: number; tmdbTitle: string }
+  /** Movies only: which version the file is, from its name, e.g. "1080p" or "Directors Cut". */
+  version?: string
+  /** Movies only: which part of a movie split over several files, e.g. "cd1". */
+  split?: string
 }
 
 export const NAME_STYLES: { id: NameStyle; label: string; isTvOnly?: boolean }[] = [
@@ -96,6 +100,9 @@ export const friendlyEpisodeTitle = (title: string, seasonTitles: string[]): str
  */
 export const withoutPartLabel = (title: string): string => title.replace(/\s*(\(Part \d{1,2}\)|Part \d{1,2})\s*$/i, '').trim() || title
 
+/** "-cd1", which has to be the last thing in the name. */
+const splitSuffix = ({ split }: Naming) => (split ? `-${split}` : '')
+
 /** The new name without its extension; the file keeps its own extension. */
 export const buildName = (naming: Naming, style: NameStyle): string => {
   // "With season name" swaps the year for the season's name: "Power Rangers Mystic Force".
@@ -108,8 +115,9 @@ export const buildName = (naming: Naming, style: NameStyle): string => {
     if (title.length > MAX_TITLE) title = title.slice(0, MAX_TITLE).replace(/\s+\S*$/, '')
     if (title) parts.push(title)
   }
+  if (naming.version) parts.push(naming.version)
   const tag = VERSION_TAG[style]
-  return `${parts.join(' - ')}${tag ? ` ${tag}` : ''}`
+  return `${parts.join(' - ')}${tag ? ` ${tag}` : ''}${splitSuffix(naming)}`
 }
 
 /** Splits "Name.mp4" into "Name" and ".mp4". */
@@ -186,7 +194,7 @@ export const buildFromPattern = (naming: Naming, pattern: string): string => {
     if (v === undefined) return whole
     return pad && v ? v.padStart(pad.length, '0') : v
   })
-  return safeName(
+  const name = safeName(
     filled
       // "SE" left over when there's no season or episode, e.g. a movie.
       .replace(/\s*-\s*SE(?=\s*\[)/g, '')
@@ -195,4 +203,6 @@ export const buildFromPattern = (naming: Naming, pattern: string): string => {
       .replace(/(\s*-\s*){2,}/g, ' - ')
       .replace(/^\s*-\s*|\s*-\s*$/g, ''),
   )
+  // Not something a pattern can leave out: without them, two versions or parts would get the same name.
+  return name && `${name}${naming.version ? ` - ${naming.version}` : ''}${splitSuffix(naming)}`
 }

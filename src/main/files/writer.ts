@@ -11,7 +11,7 @@ import { companionName } from '@shared/companions'
 import { containerFor, LIST_FIELDS, supports, VIDEO_EXTENSIONS, type FieldId } from '@shared/fields'
 import { destinationDir, isShowFolder, libraryRootOf, parentDir, plainNameFolderAbove, sameSeasonFolder, showFolderAbove, showFolderName, type MoveTarget } from '@shared/library'
 import { planNfo, type NfoData, type NfoPlan } from '@shared/nfo'
-import type { ApplyItem, ApplyResult, ApplyStep, Extras, NfoPreview, NfoPreviewRequest } from '@/types'
+import type { ApplyItem, ApplyResult, ApplyStep, NfoPreview, NfoPreviewRequest } from '@/types'
 import { CancelledError, FFMPEG, run } from '@main/files/binaries'
 import { diagnose, NeedsFixError, type Failure } from '@main/files/failure'
 import { probe } from '@main/files/media'
@@ -245,27 +245,6 @@ export const moveDir = async (videoPath: string, move: MoveTarget): Promise<stri
   } catch {
     return dest
   }
-}
-
-/**
- * Copies theme music and backdrop videos into the show folder the video is in, however deep
- * (or, when none of the folders is the show's, next to the video). Copies, so the picked files stay where they are. Files already there are kept.
- */
-export const addExtras = async (videoPath: string, extras: Extras, target?: MoveTarget): Promise<string | undefined> => {
-  const showDir = showFolderAbove(videoPath, target) ?? dirname(videoPath)
-  const skipped: string[] = []
-  const copy = async (from: string, to: string) => {
-    try {
-      await mkdir(dirname(to), { recursive: true })
-      await copyFile(from, to, constants.COPYFILE_EXCL)
-    } catch (err) {
-      skipped.push(`${basename(from)} (${(err as NodeJS.ErrnoException).code === 'EEXIST' ? 'already there' : err instanceof Error ? err.message : String(err)})`)
-    }
-  }
-  if (extras.theme) await copy(extras.theme, join(showDir, 'theme' + extname(extras.theme).toLowerCase()))
-  for (const b of extras.backdrops ?? []) await copy(b, join(showDir, 'backdrops', basename(b)))
-  logChange({ extras: { to: showDir, ...extras } })
-  return skipped.length ? `Not copied into ${showDir}: ${skipped.join(', ')}.` : undefined
 }
 
 export const logChange = (entry: object): void => {

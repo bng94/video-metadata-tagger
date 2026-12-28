@@ -23,6 +23,10 @@ export interface ParsedName {
   episodeTitle?: string
   /** The TMDB id on the show or movie folder, e.g. 2328 from "Power Rangers (1993) [tmdbid-2328]". */
   tmdbId?: number
+  /** Movies only: the version it is, e.g. "1080p" in "Akira (1988) - 1080p". Its 3D format counts as one. */
+  version?: string
+  /** Movies only: the part of a movie split over several files, e.g. "cd1". */
+  split?: string
 }
 
 export interface FileInfo {

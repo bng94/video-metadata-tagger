@@ -4,6 +4,7 @@
 //   The.Avengers.2012.1080p.BluRay.x264.mp4           -> movie, "The Avengers", 2012
 //   Doctor.Who.S01E01.mp4 / Doctor Who 1x01.mkv         -> tv, S1 E1
 //   Strange Days ... Season 1 Episode 05 Proper.mp4     -> tv, S1 E5
+//   Akira (1988) - 1080p.mkv / Paprika (2006) cd1.avi   -> movie, with its version or part
 //   [Group] Shingeki no Kyojin - 01 [1080p].mkv         -> tv, absolute episode 1
 //   Season 2/E03.mp4 inside "Show Name" folder          -> tv, title from folder
 //   Show Name/Season 1/01 - Pilot.mp4                   -> tv, show and season from the folders
@@ -11,6 +12,7 @@
 
 import type { ParsedName } from '@/types'
 import { isSeasonFolder, seasonOfFolder, tmdbIdOfFolder } from './folderNames.ts'
+import { movieTags } from './movieNames.ts'
 
 /** Release-group and quality words that are never part of a title. */
 const JUNK = new Set(
@@ -152,14 +154,16 @@ export const parseFileName = (fileName: string, folders: string[] = []): ParsedN
   // In a season folder the id is the show's, so it says nothing about which movie this could be.
   const movieId = seasonIndex >= 0 ? undefined : tmdbId
 
-  // Movie: title runs up to the last plausible year.
-  const years = [...text.matchAll(new RegExp(YEAR.source, 'g'))].filter((m) => (m.index ?? 0) > 0)
+  // Movie: title runs up to the last plausible year. "- 1080p", "cd1" and "3D HSBS" aren't part of it.
+  const { rest, version, split } = movieTags(base)
+  const movie = normalizeSeparators(stripBrackets(rest))
+  const years = [...movie.matchAll(new RegExp(YEAR.source, 'g'))].filter((m) => (m.index ?? 0) > 0)
   if (years.length) {
     const y = years[years.length - 1]
-    const title = cleanTitle(text.slice(0, y.index))
-    if (title) return { kind: 'movie', title, year: Number(y[1]), tmdbId: movieId }
+    const title = cleanTitle(movie.slice(0, y.index))
+    if (title) return { kind: 'movie', title, year: Number(y[1]), tmdbId: movieId, version, split }
   }
 
-  const title = cleanTitle(text)
-  return { kind: title ? 'movie' : 'unknown', title, tmdbId: movieId }
+  const title = cleanTitle(movie)
+  return { kind: title ? 'movie' : 'unknown', title, tmdbId: movieId, version, split }
 }

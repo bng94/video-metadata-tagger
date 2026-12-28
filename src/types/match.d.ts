@@ -21,6 +21,11 @@ export interface Candidate {
   season?: number
   episode?: number
   episodeName?: string
+  /** The season's own name and first year, for a result pinned to a whole season. */
+  seasonName?: string
+  seasonYear?: number
+  /** Set when an IMDb ID or link found it. */
+  imdbUrl?: string
   /** Page on TMDB, so the user can check it's the right one. */
   url: string
 }
@@ -33,8 +38,20 @@ export interface SearchRequest {
   hintYear?: number
 }
 
+/** The title behind an IMDb ID that TMDB has no link to, from Wikidata and Wikipedia. */
+export interface SourceTitle {
+  name: string
+  year?: number
+  overview?: string
+  poster?: string
+}
+
 export interface SearchResponse {
   results: Candidate[]
+  /** The ID or link pointed right at these results, so they aren't guesses. */
+  isExact?: boolean
+  /** Set when TMDB has no link to the IMDb ID: its page, and its title when known. Then the results come from a title search. */
+  imdb?: { url: string; title?: SourceTitle }
   /** How the query was understood, e.g. "IMDb ID tt0106064". */
   matchedBy?: string
   /** Shown above the results, e.g. when a typed episode wasn't found but its shows were. */

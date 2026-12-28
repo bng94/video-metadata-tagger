@@ -4,6 +4,7 @@ import { open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { LockImport } from '@/types'
 import { dataPath } from '@main/config'
+import { findMissing } from '@main/files/drives'
 
 /**
  * Locked files, kept in the app's data folder (not next to the videos), so they survive
@@ -97,6 +98,7 @@ const fingerprint = async (path: string, size: number): Promise<string> => {
 /**
  * Which of these files are locked. A lock whose path no longer exists is looked for among
  * the other files (same size, then same fingerprint); when found, it follows the file.
+ * When its drive doesn't answer, a matching file counts as locked but the lock stays where it is.
  */
 export const lockStatus = (paths: string[]): Promise<string[]> => inTurn(() => findLocked(paths))
 
@@ -105,17 +107,24 @@ const findLocked = async (paths: string[]): Promise<string[]> => {
   const byPath = new Map(locks.map((l) => [key(l.path), l]))
   const locked = paths.filter((p) => byPath.has(key(p)))
 
-  const lost = locks.filter((l) => !existsSync(l.path))
-  if (lost.length) {
-    const sizes = new Set(lost.map((l) => l.size))
+  const { missing, unknown } = await findMissing(locks.map((l) => l.path))
+  const lost = locks.filter((l) => missing.has(l.path))
+  const unsure = locks.filter((l) => unknown.has(l.path))
+  if (lost.length || unsure.length) {
+    const sizes = new Set([...lost, ...unsure].map((l) => l.size))
     let wasMoved = false
     for (const p of paths) {
       if (byPath.has(key(p))) continue
       const size = await stat(p).then((s) => s.size).catch(() => -1)
       if (!sizes.has(size)) continue
       const fp = await fingerprint(p, size).catch(() => '')
-      const hit = lost.find((l) => l.size === size && l.fp === fp && !existsSync(l.path))
-      if (!hit) continue
+      const isSame = (l: LockEntry) => l.size === size && l.fp === fp
+      const at = lost.findIndex(isSame)
+      if (at < 0) {
+        if (unsure.some(isSame)) locked.push(p)
+        continue
+      }
+      const [hit] = lost.splice(at, 1)
       hit.path = p
       hit.name = basename(p)
       locked.push(p)

@@ -1,5 +1,6 @@
 // What applying changes sends to the main process, and what comes back.
 
+import type { PlannedExtra } from '../shared/extras'
 import type { FieldValues } from '../shared/fields'
 import type { MoveTarget } from '../shared/library'
 import type { NfoData, NfoPlan } from '../shared/nfo'
@@ -55,12 +56,11 @@ export interface FolderMoveGroup {
   inPlace: number
 }
 
-/** Theme music and backdrop videos picked in the folder panel, copied into the show folder. */
-export interface Extras {
-  /** One song, saved as "theme.<ext>". */
-  theme?: string
-  /** Videos, saved in a "backdrops" folder. */
-  backdrops?: string[]
+/** What came of changing theme music and backdrop videos. */
+export interface ExtrasOutcome {
+  done: PlannedExtra[]
+  /** One line for each file that couldn't be changed. */
+  warnings: string[]
 }
 
 /** Two or more videos that end up with the same name apart from the extension, or had it until now. */

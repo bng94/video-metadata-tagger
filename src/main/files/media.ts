@@ -3,7 +3,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { ALL_FIELDS, containerFor, VIDEO_EXTENSIONS, type Container, type FieldId, type FieldValues } from '@shared/fields'
-import { isSkippedFolder } from '@shared/library'
+import { folderSkipper, isExtraVideo } from '@shared/leftAlone'
+import { isDiscFolder, isListedFolder } from '@shared/library'
 import { parseFileName } from '@shared/parser'
 import { nfoPlacementOf, nfoSpotConflictOf, nfoTitleOf } from '@shared/nfo'
 import type { FileInfo, MediaFile, NfoState } from '@/types'
@@ -23,14 +24,21 @@ const findVideos = async (folder: string, isRecursive: boolean, depth = 0): Prom
     if (depth === 0) throw new Error(`${folder} can't be opened. Check that it's still there and that its drive is connected.`, { cause: err })
     return out
   }
+  const isLeftOut = folderSkipper(folder, entries.map((e) => e.name))
   for (const e of entries) {
     if (e.name.startsWith('.')) continue
     const full = join(folder, e.name)
     if (e.isDirectory()) {
-      if (isRecursive && depth < MAX_DEPTH && !isSkippedFolder(e.name)) out.push(...(await findVideos(full, isRecursive, depth + 1)))
-    } else if (e.isFile() && VIDEO_EXTENSIONS.includes(extname(e.name).toLowerCase())) out.push(full)
+      if (isRecursive && depth < MAX_DEPTH && !isLeftOut(e.name)) out.push(...(await findVideos(full, isRecursive, depth + 1)))
+    } else if (e.isFile() && VIDEO_EXTENSIONS.includes(extname(e.name).toLowerCase()) && !isExtraVideo(e.name)) out.push(full)
   }
   return out
+}
+
+/** The folders directly in a series' folder. Only reads their names: nothing in them is opened. */
+export const subfoldersOf = async (dir: string): Promise<string[]> => {
+  const entries = await readdir(dir, { withFileTypes: true })
+  return entries.filter((e) => e.isDirectory() && isListedFolder(e.name)).map((e) => join(dir, e.name))
 }
 
 const formatDuration = (seconds: number): string => {
@@ -133,10 +141,13 @@ export const scanFolder = async (folder: string, isRecursive: boolean): Promise<
   return readFiles(await findVideos(folder, isRecursive))
 }
 
+/** Whether a video is part of a copied Blu-ray or DVD, also when that folder itself was opened. */
+const isOnDisc = (path: string) => dirname(path).split(/[\\/]/).some(isDiscFolder)
+
 /** Reads the given video files, in natural order (E2 before E10). */
 export const readFiles = async (list: string[]): Promise<MediaFile[]> => {
   const paths = list
-    .filter((p) => VIDEO_EXTENSIONS.includes(extname(p).toLowerCase()))
+    .filter((p) => VIDEO_EXTENSIONS.includes(extname(p).toLowerCase()) && !isOnDisc(p))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   const results: MediaFile[] = []
   // Probe a few files at a time so big folders don't spawn hundreds of processes.

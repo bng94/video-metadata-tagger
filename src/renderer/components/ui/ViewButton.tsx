@@ -1,15 +1,17 @@
 import { useState } from 'react'
+import { baseName } from '@shared/library'
+import { FILE_MANAGER } from '@utils/platform'
 
 interface ViewButtonProps {
   path: string
   /** A file is shown selected in its folder; a folder is opened. */
   kind: 'file' | 'folder'
+  /** Shorter text, e.g. "View" in a table. */
+  label?: string
 }
 
-const FILE_MANAGER = /mac/i.test(navigator.platform) ? 'Finder' : /win/i.test(navigator.platform) ? 'File Explorer' : 'the file manager'
-
 /** "View file" or "View folder", in File Explorer or Finder. */
-const ViewButton = ({ path, kind }: ViewButtonProps) => {
+const ViewButton = ({ path, kind, label }: ViewButtonProps) => {
   // Kept with its path, so an error never shows for the next file picked.
   const [failed, setFailed] = useState<{ path: string; error: string }>()
   const view = async () => {
@@ -23,8 +25,8 @@ const ViewButton = ({ path, kind }: ViewButtonProps) => {
           {failed.error}
         </span>
       )}
-      <button className="btn small" title={kind === 'file' ? `Shows this file in ${FILE_MANAGER}` : `Opens this folder in ${FILE_MANAGER}`} onClick={() => void view()}>
-        {kind === 'file' ? 'View file' : 'View folder'}
+      <button className="btn small" aria-label={label && `${label} ${baseName(path)}`} title={kind === 'file' ? `Shows this file in ${FILE_MANAGER}` : `Opens this folder in ${FILE_MANAGER}`} onClick={() => void view()}>
+        {label ?? (kind === 'file' ? 'View file' : 'View folder')}
       </button>
     </>
   )

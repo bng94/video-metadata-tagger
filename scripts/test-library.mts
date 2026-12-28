@@ -1,5 +1,5 @@
 // Checks for the Jellyfin folder layout. Run with: npm test
-import { showPatternFor, showPatternParts, baseName, isSkippedFolder, destinationDir, inLayout, inPlace, isSeasonFolderFor, seasonFolderName, showFolderName, isShowFolder, isInFolder, libraryRootOf, parentDir, plainNameFolderAbove, sameSeasonFolder, shouldMoveVideo, withSeparator } from '../src/shared/library.ts'
+import { showPatternFor, showPatternParts, baseName, isListedFolder, isSkippedFolder, destinationDir, inLayout, inPlace, isSeasonFolderFor, seasonFolderName, showFolderName, isShowFolder, isInFolder, libraryRootOf, parentDir, plainNameFolderAbove, sameSeasonFolder, shouldMoveVideo, withSeparator } from '../src/shared/library.ts'
 import { isSeasonFolder, seasonOfFolder, seasonStyleOf, tmdbIdOfFolder } from '../src/shared/folderNames.ts'
 
 const PR = '\\\\MediaServer\\TV Shows\\Power Rangers Mystic Force\\Power Rangers Mystic Force Episode 05.mp4'
@@ -132,8 +132,10 @@ const cases: [string, string][] = [
   [withSeparator('Y:\\TV'), 'Y:\\TV\\'],
   [baseName('Y:\\'), 'Y:\\'],
   // A scan leaves out a NAS's or drive's deleted files and thumbnails.
-  [['#recycle', '$RECYCLE.BIN', '@eaDir', 'Backdrops'].every(isSkippedFolder), true],
-  [['Season 1', 'Recycled', 'Specials'].some(isSkippedFolder), false],
+  [['#recycle', '$RECYCLE.BIN', '@eaDir', 'Backdrops', 'theme-music', 'BDMV', 'video_ts'].every(isSkippedFolder), true],
+  [['Season 1', 'Recycled', 'Specials', 'Shorts'].some(isSkippedFolder), false],
+  [['Season 1', 'Bonus', 'Movies', 'Theme Music Videos'].every(isListedFolder), true],
+  [['theme-music', 'Extras', 'Behind the Scenes', 'BDMV', 'backdrops', 'Extrafanart', '.git', '@eaDir', 'S01E01.trickplay'].some(isListedFolder), false],
   [baseName('Y:\\TV\\'), 'TV'],
   // One folder per season: a different padding or word reuses the folder that's there.
   [String(sameSeasonFolder(['Series 06', 'Season 00'], { season: 6 })), 'Series 06'],

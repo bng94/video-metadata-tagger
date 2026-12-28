@@ -111,8 +111,19 @@ export const isBackdropsFolder = (name: string) => name.toLowerCase() === 'backd
 /** Folders of a drive or NAS itself: deleted files, old versions and thumbnails. Names starting with a dot are skipped anyway. */
 const SYSTEM_FOLDERS = new Set(['#recycle', '$recycle.bin', '@recycle', 'recycler', '#snapshot', '@eadir', 'system volume information'])
 
-/** Folders a scan leaves out, because their videos aren't episodes or movies of the library. */
-export const isSkippedFolder = (name: string) => isBackdropsFolder(name) || SYSTEM_FOLDERS.has(name.toLowerCase())
+/** A Blu-ray or DVD copied as it is. Its files only play with the names they have, so the app never touches them. */
+export const isDiscFolder = (name: string) => /^(bdmv|video_ts)$/i.test(name)
+
+const EXTRAS_FOLDERS = new Set(['behind the scenes', 'deleted scenes', 'interviews', 'scenes', 'samples', 'shorts', 'featurettes', 'clips', 'other', 'extras', 'trailers'])
+
+/** A folder with one of Jellyfin's names for extras. It only means that inside a show, season or movie folder: see folderSkipper. */
+export const isExtrasFolder = (name: string) => EXTRAS_FOLDERS.has(name.toLowerCase())
+
+/** Folders a scan leaves out wherever they are, because their videos aren't episodes or movies of the library. */
+export const isSkippedFolder = (name: string) => isBackdropsFolder(name) || isDiscFolder(name) || name.toLowerCase() === 'theme-music' || SYSTEM_FOLDERS.has(name.toLowerCase())
+
+/** Whether a folder in a series' folder is offered for scanning: not hidden, and not one that only holds Jellyfin's extras, themes, images or previews. */
+export const isListedFolder = (name: string) => !name.startsWith('.') && !isSkippedFolder(name) && !isExtrasFolder(name) && !/^(extrafanart|metadata)$|\.trickplay$/i.test(name)
 
 /** The folders a video is in, nearest first. */
 const foldersAbove = (path: string): string[] => {
@@ -227,8 +238,8 @@ export const seasonFolderName = (t: Pick<MoveTarget, 'season' | 'seasonWord' | '
   return `${t.seasonWord ?? 'Season'} ${number}${label ? ` - ${label}` : ''}`
 }
 
-/** A folder name without its ID tags: "Show (1993) [tmdbid-1]" and "Show (1993) {tmdb-1}" both give "Show (1993)". */
-const withoutIds = (folder: string) => folder.replace(/\s*(\[(tmdbid|tvdbid|imdbid)-[^\]]*\]|\{(tmdb|tvdb|imdb)-[^}]*\})/gi, '').trim()
+/** A name without its ID tags: "Show (1993) [tmdbid-1]" and "Show (1993) {tmdb-1}" both give "Show (1993)". */
+export const withoutIds = (folder: string) => folder.replace(/\s*(\[(tmdbid|tvdbid|imdbid)-[^\]]*\]|\{(tmdb|tvdb|imdb)-[^}]*\})/gi, '').trim()
 
 /**
  * Whether an existing folder is this show's: the same TMDB ID in either app's spelling, or the same

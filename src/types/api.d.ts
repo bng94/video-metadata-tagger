@@ -1,6 +1,7 @@
 // The bridge the window uses to reach the main process (window.api), set up in preload.
 
-import type { ApplyItem, ApplyOutcome, ApplyStep, Extras, FolderMove, FolderMovePlan, FolderMoveRequest, LockImport, NameCheck, NameCheckItem, NfoPreview, NfoPreviewRequest } from './apply'
+import type { ApplyItem, ApplyOutcome, ApplyStep, ExtrasOutcome, FolderMove, FolderMovePlan, FolderMoveRequest, LockImport, NameCheck, NameCheckItem, NfoPreview, NfoPreviewRequest } from './apply'
+import type { ExtraKind, ExtraStep, FoundExtras, PlannedExtra } from '../shared/extras'
 import type { MoveTarget } from '../shared/library'
 import type { MediaFile, NfoState } from './media'
 import type { Match, MatchOverride, SavedMatch, SearchRequest, SearchResponse } from './match'
@@ -26,6 +27,8 @@ export interface Api {
   /** Opens the folder picker at `from` (a folder, or a file whose folder is used). */
   chooseFolder(from?: string): Promise<string | undefined>
   scan(folder: string, isRecursive: boolean): Promise<MediaFile[]>
+  /** The folders in a series' folder, by path. Only their names are read. */
+  subfolders(dir: string): Promise<string[]>
   /** Opens the file picker at `from` (a folder, or a file whose folder is used). Empty if cancelled. */
   chooseFiles(from?: string): Promise<string[]>
   readFiles(paths: string[]): Promise<MediaFile[]>
@@ -63,10 +66,14 @@ export interface Api {
   removeMapping(title: string): Promise<void>
   /** Where a folder's videos would move, and whether the whole folder moves with them. */
   folderMovePreview(request: FolderMoveRequest): Promise<FolderMovePlan>
-  /** Picks a theme song (one) or backdrop videos (several). Empty if cancelled. */
-  chooseExtras(kind: 'theme' | 'backdrops'): Promise<string[]>
-  /** Copies theme music and backdrops into the show folder of this (already moved) video. `target` is its show, to find that folder. Returns a warning, if any. */
-  addExtras(videoPath: string, extras: Extras, target?: MoveTarget): Promise<string | undefined>
+  /** Picks files of this kind, or just one. Empty if cancelled. */
+  chooseExtras(kind: ExtraKind, isOne?: boolean): Promise<string[]>
+  /** The theme songs and backdrops a folder has now. */
+  readExtras(dir: string): Promise<FoundExtras>
+  /** What each picked change would do. Changes nothing. */
+  previewExtras(steps: ExtraStep[]): Promise<PlannedExtra[]>
+  /** Adds, renames, replaces and deletes the picked files. */
+  applyExtras(steps: ExtraStep[]): Promise<ExtrasOutcome>
   uninstallInfo(): Promise<UninstallInfo>
   /** Removes the app, and its data folder too if asked, then quits. */
   uninstall(shouldDeleteData: boolean): Promise<void>

@@ -6,8 +6,10 @@ import { buildName, cleanEpisodeTitle, friendlyEpisodeTitle, partNumberOf, safeN
 import type { Placement } from '@shared/nfo'
 import type { Doubt } from '@shared/problems'
 import { betterPick, choose, fromAnime, hasTitle, shouldTryAlt, shouldTryAnime, titleDoubt, yearOf, type SearchPick } from '@shared/pick'
+import { seasonNamedIn } from '@shared/seasonNames'
 import { plainTitle, titleOverlap } from '@shared/titles'
 import type { Candidate, Match, MatchOverride, MediaFile, MediaKind, SearchRequest, SearchResponse } from '@/types'
+import { findImdbTitle, type ImdbTitle } from '@main/metadata/imdbTitle'
 import * as tmdb from '@main/metadata/tmdb'
 import { basename, dirname } from 'node:path'
 
@@ -256,14 +258,21 @@ const movieMatch = async (file: MediaFile, id: number, base: SearchPick<unknown>
     publisher: m.production_companies[0]?.name,
     rating: movieRating(m),
   })
+  const naming: Naming = {
+    kind: 'movie',
+    base: `${safeName(m.title)}${year ? ` (${year})` : ''}`,
+    isForeign: isForeign(m.original_language),
+    version: file.parsed.version,
+    split: file.parsed.split,
+  }
   return {
     confidence: base.confidence,
     type: 'movie',
     id,
     label: year ? `${m.title} (${year})` : m.title,
     note: base.note,
-    naming: { kind: 'movie', base: `${safeName(m.title)}${year ? ` (${year})` : ''}`, isForeign: isForeign(m.original_language) },
-    rename: `${safeName(m.title)}${year ? ` (${year})` : ''}${file.ext}`,
+    naming,
+    rename: buildName(naming, 'basic') + file.ext,
     values,
     clear: ['subtitle'],
     date: m.release_date || undefined,
@@ -372,6 +381,23 @@ const tvCandidate = (r: tmdb.TvResult | tmdb.TvDetails): Candidate => {
   }
 }
 
+/** A show pinned to one of its seasons, with the season's own poster and description when it has them. */
+const seasonCandidate = (show: tmdb.TvDetails, number: number): Candidate => {
+  const whole = tvCandidate(show)
+  const season = show.seasons.find((s) => s.season_number === number)
+  // "Season 2" says nothing the number doesn't.
+  const isNamed = !!season?.name && !/^(season|series)\s*\d+$/i.test(season.name.trim())
+  return {
+    ...whole,
+    season: number,
+    seasonName: isNamed ? season.name : undefined,
+    seasonYear: yearOf(season?.air_date ?? undefined),
+    overview: season?.overview || whole.overview,
+    poster: poster(season?.poster_path) ?? whole.poster,
+    url: `${whole.url}/season/${number}`,
+  }
+}
+
 const movieCandidate = (r: tmdb.MovieResult | tmdb.MovieDetails): Candidate => {
   return {
     type: 'movie',
@@ -406,15 +432,50 @@ const searchByTmdbId = async (id: Extract<IdQuery, { kind: 'tmdb' }>, toggle: Me
   const what = id.type === 'movie' ? 'movie' : id.type === 'tv' ? 'TV' : ''
   const label = `TMDB ${what ? `${what} ` : ''}ID ${id.id}`
   const show = results.find((c) => c.type === 'tv')
-  if (id.season === undefined || !show) return { results, matchedBy: label }
+  if (id.season === undefined || !show) return { results, matchedBy: label, isExact: true }
 
   const where = id.episode !== undefined ? `S${pad(id.season)}E${pad(id.episode)}` : `season ${id.season}`
-  if (id.episode === undefined) return { results: [{ ...show, season: id.season }], matchedBy: `${label}, ${where}` }
+  if (id.episode === undefined) return { results: [seasonCandidate(await tmdb.tvDetails(id.id), id.season)], matchedBy: `${label}, ${where}`, isExact: true }
   const season = await tmdb.orMissing(tmdb.tvSeason(id.id, id.season))
   const ep = season?.episodes.find((e) => e.episode_number === id.episode)
   if (!ep) return { results: [], matchedBy: `${label}, ${where}` }
-  return { results: [{ ...show, season: id.season, episode: id.episode, episodeName: cleanEpisodeTitle(ep.name) }], matchedBy: `${label}, ${where}` }
+  return { results: [{ ...show, season: id.season, episode: id.episode, episodeName: cleanEpisodeTitle(ep.name) }], matchedBy: `${label}, ${where}`, isExact: true }
 }
+
+/** Shows for a title from IMDb: a season with that name first, then the shows themselves. */
+const searchShowsFor = async ({ name, year }: ImdbTitle['source']): Promise<Candidate[]> => {
+  let shows = await tmdb.searchTv(name)
+  // "power rangers mystic force" may only be found under a shorter name.
+  if (!shows.some((r) => isNamed(r, name))) {
+    const split = await splitAtShowName(name)
+    shows = [...(split?.shows.filter((r) => isNamed(r, split.name)) ?? []), ...shows]
+  }
+  const unique = [...new Map(shows.map((r) => [r.id, r])).values()]
+  const toCheck = unique.slice(0, SHOWS_TO_CHECK)
+  const details = await Promise.all(toCheck.map((r) => tmdb.tvDetails(r.id).catch(() => undefined)))
+  const seasons = details.flatMap((show) => {
+    const season = show && seasonNamedIn({ title: name, showNames: [show.name, show.original_name], seasons: show.seasons })
+    return season ? [seasonCandidate(show, season.season_number)] : []
+  })
+  return [...seasons, ...sameYearFirst(unique.map(tvCandidate), year)]
+}
+
+const searchMoviesFor = async ({ name, year }: ImdbTitle['source']) => sameYearFirst((await tmdb.searchMovie(name)).map(movieCandidate), year)
+
+/** TMDB's order otherwise stays. */
+const sameYearFirst = (found: Candidate[], year?: number) =>
+  year === undefined ? found : found.toSorted((a, b) => Number(b.year === year) - Number(a.year === year))
+
+/** TMDB has no link to this IMDb ID: searches by its title instead, so the results are guesses. */
+const searchByImdbTitle = async (id: string, label: string): Promise<SearchResponse> => {
+  const found = await findImdbTitle(id)
+  const imdb = { url: imdbUrl(id), title: found?.source }
+  if (!found?.type) return { results: [], matchedBy: label, imdb }
+  const results = await (found.type === 'movie' ? searchMoviesFor(found.source) : searchShowsFor(found.source))
+  return { results, matchedBy: label, imdb }
+}
+
+const imdbUrl = (id: string) => `https://www.imdb.com/title/${id}/`
 
 const searchById = async (id: IdQuery, type: MediaKind): Promise<SearchResponse> => {
   if (id.kind === 'tmdb') return searchByTmdbId(id, type)
@@ -428,7 +489,9 @@ const searchById = async (id: IdQuery, type: MediaKind): Promise<SearchResponse>
     const show = tvCandidate(await tmdb.tvDetails(ep.show_id))
     results.push({ ...show, season: ep.season_number, episode: ep.episode_number, episodeName: cleanEpisodeTitle(ep.name) })
   }
-  return { results, matchedBy: label }
+  if (id.kind === 'imdb' && !results.length) return searchByImdbTitle(id.id, label)
+  if (id.kind === 'imdb') return { results: results.map((c) => ({ ...c, imdbUrl: imdbUrl(id.id) })), matchedBy: label, isExact: true }
+  return { results, matchedBy: label, isExact: true }
 }
 
 export const search = async (req: SearchRequest): Promise<SearchResponse> => {

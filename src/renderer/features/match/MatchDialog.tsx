@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { parseIdQuery, parseTitleQuery, type IdQuery, type TitleQuery } from '@shared/idquery'
-import type { Candidate, MatchOverride, MediaFile, MediaKind } from '@/types'
+import { parseIdQuery, parseTitleQuery, type TitleQuery } from '@shared/idquery'
+import type { Candidate, MatchOverride, MediaFile, MediaKind, SearchResponse } from '@/types'
 import ClearableInput from '@components/ui/ClearableInput'
 import Dialog from '@components/ui/Dialog'
 import Segmented from '@components/ui/Segmented'
 import { errorText } from '@utils/errorText'
+import ResultLinks from './ResultLinks'
+import ResultRow from './ResultRow'
 
 interface MatchDialogProps {
   file: MediaFile
@@ -17,14 +19,7 @@ interface MatchDialogProps {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** What a pasted ID or link points at, e.g. "TMDB show 57243 · S00E44". */
-const describeId = (id: IdQuery): string => {
-  if (id.kind === 'imdb') return `IMDb ${id.id}`
-  if (id.kind === 'tvdb') return `TVDB ${id.id}`
-  const what = id.type === 'tv' ? 'show' : id.type === 'movie' ? 'movie' : 'ID'
-  const where = id.season === undefined ? '' : id.episode !== undefined ? ` · S${pad(id.season)}E${pad(id.episode)}` : ` · season ${id.season}`
-  return `TMDB ${what} ${id.id}${where}`
-}
+const titleWithYear = ({ name, year }: { name: string; year?: number }) => (year ? `${name} (${year})` : name)
 
 /** What was read from a typed title, e.g. "Doctor Who · 2005 · S00E44"; undefined when it's just a title. */
 const describeTitle = (q: TitleQuery): string | undefined => {
@@ -55,9 +50,8 @@ const MatchDialog = ({ file, sameShow, isWholeFolder: wholeFolder, onClose, onPi
   const [year, setYear] = useState(file.parsed.year?.toString() ?? '')
   const [season, setSeason] = useState(file.parsed.season?.toString() ?? '')
   const [episode, setEpisode] = useState(file.parsed.episode?.toString() ?? '')
-  const [results, setResults] = useState<Candidate[]>()
-  const [matchedBy, setMatchedBy] = useState<string>()
-  const [note, setNote] = useState<string>()
+  /** Undefined while searching. */
+  const [found, setFound] = useState<SearchResponse>()
   const [error, setError] = useState<string>()
   const [isForAllFiles, setIsForAllFiles] = useState(!!wholeFolder && sameShow.length > 1)
   /** With "use for all": puts every file in this TMDB season. Empty keeps each file's own season. */
@@ -68,36 +62,46 @@ const MatchDialog = ({ file, sameShow, isWholeFolder: wholeFolder, onClose, onPi
   /** A match is saved by the name read from the filename, so a file without one has nothing to save it under. */
   const hasTitle = !!file.parsed.title.trim()
 
-  const idQuery = parseIdQuery(query)
-  const isId = !!idQuery
+  const isId = !!parseIdQuery(query)
   const titleQuery = isId ? undefined : parseTitleQuery(query)
   /** A year typed in the search box wins over the Year box. */
   const hasTypedYear = titleQuery?.year !== undefined
-  const chip = idQuery ? describeId(idQuery) : titleQuery && describeTitle(titleQuery)
+  const chip = titleQuery && describeTitle(titleQuery)
+
+  const { results = [], matchedBy, note, imdb } = found ?? {}
+  const isOne = results.length === 1
+  const heading = !results.length
+    ? imdb?.title && 'On TMDB'
+    : imdb
+      ? `Closest on TMDB, pick ${isOne ? 'it if it matches' : 'one'}`
+      : found?.isExact && (isOne ? 'Exact match' : 'Matches for this ID, pick one')
+
+  const emptyText = () => {
+    if (!query.trim()) return 'Type a title, or paste a link.'
+    if (imdb?.title) return `Nothing found for "${imdb.title.name}". Try searching by the show or movie name.`
+    if (matchedBy) return `TMDB has nothing for ${matchedBy.replace(/^TMDB /, '')}.`
+    return 'No results. Try a shorter or English title, or remove the year.'
+  }
   /** Bumped by each search, so a slow earlier one can't overwrite newer results. */
   const searchId = useRef(0)
 
   const run = async (text = query) => {
     const id = ++searchId.current
     setError(undefined)
-    setMatchedBy(undefined)
-    setNote(undefined)
     if (!text.trim()) {
-      setResults([])
+      setFound({ results: [] })
       return
     }
-    setResults(undefined)
+    setFound(undefined)
     const isTextId = !!parseIdQuery(text)
     try {
       const res = await window.api.search({ query: text.trim(), type, year: !isTextId && year ? Number(year) : undefined, hintYear: file.parsed.year })
       if (id !== searchId.current) return
-      setResults(res.results)
-      setMatchedBy(res.matchedBy)
-      setNote(res.note)
+      setFound(res)
     } catch (err) {
       if (id !== searchId.current) return
       setError(errorText(err))
-      setResults([])
+      setFound({ results: [] })
     }
   }
 
@@ -262,49 +266,53 @@ const MatchDialog = ({ file, sameShow, isWholeFolder: wholeFolder, onClose, onPi
       )}
 
       {note && <p className="small muted results-note">{note}</p>}
+      {imdb?.title && (
+        <>
+          <h3 className="results-head">Your IMDb link</h3>
+          <ul className="results">
+            <ResultRow
+              poster={imdb.title.poster}
+              isWholePoster
+              title={titleWithYear(imdb.title)}
+              overview={imdb.title.overview || 'No description found.'}
+              credit={imdb.title.overview && 'From Wikipedia'}
+              links={[{ label: 'View on IMDb', url: imdb.url }]}
+            />
+          </ul>
+        </>
+      )}
+      {heading && <h3 className="results-head">{heading}</h3>}
       <ul className="results">
-        {results === undefined && <li className="muted">Searching…</li>}
-        {results?.length === 0 && !error && (
-          <li className="muted">
-            {!query.trim()
-              ? 'Type a title, or paste a link.'
-              : matchedBy
-                ? `TMDB has nothing for ${matchedBy.replace(/^TMDB /, '')}.`
-                : 'No results. Try a shorter or English title, or remove the year.'}
+        {!found && !error && <li className="muted">Searching…</li>}
+        {results.length === 0 && found && !error && (
+          <li className="results-empty">
+            <span className="muted">{emptyText()}</span>
+            {imdb && !imdb.title && <ResultLinks links={[{ label: 'View on IMDb', url: imdb.url }]} />}
           </li>
         )}
-        {results?.map((c) => (
-          <li key={`${c.type}-${c.id}-${c.season ?? ''}-${c.episode ?? ''}`} className="result-row">
-            <button className="result" onClick={() => pick(c)}>
-              {c.poster ? <img src={c.poster} alt="" className="poster" /> : <span className="poster none" aria-hidden="true" />}
-              <span className="result-text">
-                <strong>
-                  {c.name}
-                  {c.year ? ` (${c.year})` : ''}
-                  {c.type !== type && <span className="pill">{c.type === 'tv' ? 'TV show' : 'Movie'}</span>}
-                </strong>
-                {c.originalName && <span className="small">Original title: {c.originalName}</span>}
-                {c.season !== undefined && (
-                  <span className="small text-ok">
-                    {c.episode !== undefined ? `S${pad(c.season)}E${pad(c.episode)}` : `Season ${c.season}`}
-                    {c.episodeName ? ` · ${c.episodeName}` : ''}
-                    {c.episode !== undefined && <span className="muted"> · for this file only</span>}
-                  </span>
-                )}
-                <span className="muted overview">{c.overview || 'No description on TMDB.'}</span>
+        {results.map((c) => (
+          <ResultRow
+            key={`${c.type}-${c.id}-${c.season ?? ''}-${c.episode ?? ''}`}
+            poster={c.poster}
+            title={
+              <>
+                {titleWithYear(c)}
+                {c.type !== type && <span className="pill">{c.type === 'tv' ? 'TV show' : 'Movie'}</span>}
+              </>
+            }
+            overview={c.overview || 'No description on TMDB.'}
+            links={[{ label: 'View on TMDB', url: c.url }, ...(c.imdbUrl ? [{ label: 'View on IMDb', url: c.imdbUrl }] : [])]}
+            onPick={() => pick(c)}
+          >
+            {c.originalName && <span className="small">Original title: {c.originalName}</span>}
+            {c.season !== undefined && (
+              <span className="small text-ok">
+                {c.episode !== undefined ? `S${pad(c.season)}E${pad(c.episode)}` : [`Season ${c.season}`, c.seasonName, c.seasonYear].filter(Boolean).join(' · ')}
+                {c.episodeName ? ` · ${c.episodeName}` : ''}
+                {c.episode !== undefined && <span className="muted"> · for this file only</span>}
               </span>
-            </button>
-            <a
-              className="small tmdb-link"
-              href={c.url}
-              onClick={(e) => {
-                e.preventDefault()
-                void window.api.openExternal(c.url)
-              }}
-            >
-              View on TMDB
-            </a>
-          </li>
+            )}
+          </ResultRow>
         ))}
       </ul>
     </Dialog>

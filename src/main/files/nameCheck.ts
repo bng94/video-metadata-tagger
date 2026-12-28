@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { VIDEO_EXTENSIONS } from '@shared/fields'
-import { isInFolder, isLibraryFolder, isSkippedFolder, plainNameFolderAbove, showFolderAbove } from '@shared/library'
+import { folderSkipper } from '@shared/leftAlone'
+import { isInFolder, isLibraryFolder, plainNameFolderAbove, showFolderAbove } from '@shared/library'
 import { findNameProblems, type PlannedVideo } from '@shared/nameCheck'
 import type { ApplyItem, NameCheck, NameCheckItem } from '@/types'
 import { pathAfterFolderMove, planFolderMove, withMove } from '@main/files/folderMove'
@@ -24,7 +25,8 @@ const listVideos = async ({ dir, isRecursive, unread, depth = 0 }: { dir: string
   const visible = entries.filter((e) => !e.name.startsWith('.'))
   const videos = visible.filter((e) => !e.isDirectory() && VIDEO_EXTENSIONS.includes(extname(e.name).toLowerCase())).map((e) => join(dir, e.name))
   if (!isRecursive || depth >= MAX_DEPTH) return videos
-  const subs = visible.filter((e) => e.isDirectory() && !isSkippedFolder(e.name))
+  const isLeftOut = folderSkipper(dir, entries.map((e) => e.name))
+  const subs = visible.filter((e) => e.isDirectory() && !isLeftOut(e.name))
   const below = await Promise.all(subs.map((e) => listVideos({ dir: join(dir, e.name), isRecursive, unread, depth: depth + 1 })))
   return [...videos, ...below.flat()]
 }

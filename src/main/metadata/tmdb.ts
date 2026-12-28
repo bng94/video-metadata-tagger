@@ -128,7 +128,7 @@ export interface TvDetails {
   genres: { name: string }[]
   networks: { name: string }[]
   created_by: { name: string }[]
-  seasons: { season_number: number; episode_count: number; air_date?: string | null }[]
+  seasons: { season_number: number; episode_count: number; air_date?: string | null; name?: string; overview?: string; poster_path?: string | null }[]
   content_ratings?: { results: { iso_3166_1: string; rating: string }[] }
   credits?: { cast: Person[]; crew: Person[] }
 }

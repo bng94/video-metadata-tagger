@@ -4,10 +4,12 @@ import type { MediaFile } from '@/types'
 import type { FileEdit, LookupState } from '@utils/edits'
 import type { Problem } from '@shared/problems'
 import Segmented from '@components/ui/Segmented'
-import { folderStatus, folderStatusText, groupByFolder } from '@utils/folders'
+import { folderStatus, folderStatusText, type FolderRow } from '@utils/folders'
 
 interface FileListProps {
   files: MediaFile[]
+  /** The same files by folder, with a row for each series above its seasons. */
+  folders: FolderRow[]
   lookups: Record<string, LookupState>
   edits: Record<string, FileEdit>
   locked: Set<string>
@@ -38,7 +40,7 @@ const Status = ({ lookup, problem, isDone }: { lookup?: LookupState; problem?: P
 }
 
 const FileList = (props: FileListProps) => {
-  const { files, lookups, edits, selected, selectedFolder, locked, problems, done, isOnlyProblems } = props
+  const { files, folders, lookups, edits, selected, selectedFolder, locked, problems, done, isOnlyProblems } = props
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   /** Can be checked: matched and not locked. While a new match is on its way, or failed, there's nothing to apply. */
   const isUsable = (f: MediaFile) => !!edits[f.path] && lookups[f.path]?.status === 'done' && !locked.has(f.path)
@@ -89,8 +91,25 @@ const FileList = (props: FileListProps) => {
       </div>
       {isOnlyProblems && !shown.length && files.length > 0 && <p className="muted pad">Nothing needs review.</p>}
       <ul role="listbox" aria-label="Video files">
-        {groupByFolder(files).map(([dir, group]) => {
+        {folders.map(({ dir, group, series, seasons }) => {
           const listed = group.filter(isShown)
+          const isSelected = selectedFolder === dir
+          // A series whose videos are all in its seasons, for its own theme and backdrops.
+          if (!group.length) {
+            if (!folders.some((f) => f.series === dir && f.group.some(isShown))) return null
+            return (
+              <li key={dir} className="group-block">
+                <div role="option" aria-selected={isSelected} className={isSelected ? 'folder-row series-row selected' : 'folder-row series-row'} onClick={() => props.onSelectFolder(dir)} title={dir}>
+                  <div className="row-text">
+                    <span className="row-name">{baseName(dir)}</span>
+                    <span className="row-sub">
+                      Series · {seasons.length} season{seasons.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            )
+          }
           if (!listed.length) return null
           const usable = listed.filter(isUsable)
           const on = usable.filter(isOn).length
@@ -101,11 +120,11 @@ const FileList = (props: FileListProps) => {
           const status = folderStatus({ group, lookups, edits, opts: props.moveOpts })
           const isOpen = !collapsed.has(dir)
           return (
-            <li key={dir} className="group-block">
+            <li key={dir} className={series ? 'group-block in-series' : 'group-block'}>
               <div
                 role="option"
-                aria-selected={selectedFolder === dir}
-                className={selectedFolder === dir ? 'folder-row selected' : 'folder-row'}
+                aria-selected={isSelected}
+                className={isSelected ? 'folder-row selected' : 'folder-row'}
                 onClick={() => props.onSelectFolder(dir)}
                 title={dir}
               >

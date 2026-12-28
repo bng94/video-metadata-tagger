@@ -196,7 +196,7 @@ const Progress = ({
         ? // The file being worked on, counting from 1, so the number and the name below always agree.
           `Updating ${current ? current.index + 1 : Math.min(progress.done + 1, progress.total)} of ${plural(progress.total, "file")}`
         : phase === "extras"
-          ? "Copying theme music and backdrops…"
+          ? "Updating themes and backdrops…"
           : "Reading the folder again…";
   // The first part that isn't done is the one happening now.
   const doing = current?.steps.findIndex((s) => s.state === "todo");

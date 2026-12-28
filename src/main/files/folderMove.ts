@@ -12,11 +12,13 @@ import { mkdir, readdir, rename } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { VIDEO_EXTENSIONS } from '@shared/fields'
 import { isSeasonFolder } from '@shared/folderNames'
+import { folderSkipper, isExtraVideo } from '@shared/leftAlone'
 import type { MoveTarget } from '@shared/library'
 import type { FolderMoveGroup, FolderMovePlan, FolderMoveRequest } from '@/types'
 import { logChange, moveDir, samePath } from '@main/files/writer'
 
-const isVideo = (name: string) => VIDEO_EXTENSIONS.includes(extname(name).toLowerCase())
+/** A video that would be listed. Trailers and other extras aren't: they go along with their folder. */
+const isVideo = (name: string) => VIDEO_EXTENSIONS.includes(extname(name).toLowerCase()) && !isExtraVideo(name)
 
 /** Whether `child` is somewhere inside `dir`. */
 const isInside = (child: string, dir: string) => {
@@ -30,7 +32,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const folderWithVideo = async (dir: string): Promise<string | undefined> => {
   const entries = await readdir(dir, { withFileTypes: true })
   if (entries.some((e) => !e.isDirectory() && isVideo(e.name))) return dir
-  for (const e of entries.filter((x) => x.isDirectory())) {
+  const isLeftOut = folderSkipper(dir, entries.map((e) => e.name))
+  for (const e of entries.filter((x) => x.isDirectory() && !isLeftOut(x.name))) {
     const found = await folderWithVideo(join(dir, e.name))
     if (found) return found
   }
@@ -39,7 +42,9 @@ const folderWithVideo = async (dir: string): Promise<string | undefined> => {
 
 /** Reasons a folder with videos inside its subfolders can't move as one. Undefined when it can. */
 const subfolderProblem = async (dir: string, names: { name: string; isDir: boolean }[]): Promise<string | undefined> => {
-  for (const { name } of names.filter((n) => n.isDir)) {
+  // Theme videos, trailers and other extras aren't episodes, so they go along with the folder.
+  const isLeftOut = folderSkipper(dir, names.map((n) => n.name))
+  for (const { name } of names.filter((n) => n.isDir && !isLeftOut(n.name))) {
     if (isSeasonFolder(name)) return `It has a season folder inside ("${name}"), so only its own videos move.`
     try {
       const found = await folderWithVideo(join(dir, name))

@@ -1,6 +1,6 @@
 import { ALL_FIELDS, supports, type FieldId, type FieldValues } from '@shared/fields'
 import { buildFromPattern, buildName, detectVersion, splitExt, stylesFor, withExt, withoutPartLabel, type NameStyle } from '@shared/naming'
-import { baseName, parentDir, type MoveChoice, type MoveOptions, type MoveTarget } from '@shared/library'
+import { baseName, parentDir, withoutIds, type MoveChoice, type MoveOptions, type MoveTarget } from '@shared/library'
 import { seasonStyleOf } from '@shared/folderNames'
 import { isNfoField, type NfoData, type Placement } from '@shared/nfo'
 import type { SpecialHome } from '@shared/specials'
@@ -134,7 +134,9 @@ const withAutomaticName = (file: MediaFile, edit: FileEdit, match: Match): FileE
   // A file already named in one of the styles (say "With season name", from an earlier apply)
   // keeps that style, so a rescan doesn't propose renaming it back to the basic name.
   // Otherwise a filename marked DUB or SUB keeps that in its new name.
-  const current = splitExt(file.name).base
+  const isMovie = match.type === 'movie'
+  // Versions of a movie have their folder's ID tag in the name, which says nothing about the style.
+  const current = isMovie ? withoutIds(splitExt(file.name).base) : splitExt(file.name).base
   const naming = match.naming
   // Also match names given by earlier versions of a two-part title ("Broken Spell" and "Broken Spell (Part 1)"),
   // so those files keep their style and just get the new "Broken Spell Part 1".
