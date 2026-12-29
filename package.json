@@ -1,7 +1,7 @@
 {
   "name": "video-metadata-tagger",
   "productName": "Video Metadata Tagger",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Rename video files and fill in their metadata (title, year, episode, cast and more) from TMDB, ready for Plex and Jellyfin.",
   "author": { "name": "Brandon Ng", "url": "https://github.com/bng94" },
   "homepage": "https://github.com/bng94/video-metadata-tagger",
@@ -10,11 +10,11 @@
   "private": true,
   "scripts": {
     "postinstall": "install-electron --no",
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "start": "electron-vite preview",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/test-parser.mts && node scripts/test-idquery.mts && node scripts/test-naming.mts && node scripts/test-nfo.mts && node scripts/test-linediff.mts && node scripts/test-library.mts && node scripts/test-namecheck.mts && node scripts/test-startfolder.mts && node scripts/test-verify.mts && node scripts/test-apply-report.mts && node scripts/test-companions.mts && node scripts/test-titles.mts && node scripts/test-pick.mts && node scripts/test-defaults.mts && node scripts/test-defaults-preview.mts && node scripts/test-problems.mts && node scripts/test-specials.mts",
+    "test": "node scripts/test-parser.mts && node scripts/test-idquery.mts && node scripts/test-naming.mts && node scripts/test-nfo.mts && node scripts/test-linediff.mts && node scripts/test-library.mts && node scripts/test-namecheck.mts && node scripts/test-startfolder.mts && node scripts/test-drives.mts && node scripts/test-verify.mts && node scripts/test-apply-report.mts && node scripts/test-companions.mts && node scripts/test-titles.mts && node scripts/test-pick.mts && node scripts/test-defaults.mts && node scripts/test-defaults-preview.mts && node scripts/test-problems.mts && node scripts/test-specials.mts && node scripts/test-extras.mts && node scripts/test-left-alone.mts && node scripts/test-movie-names.mts && node scripts/test-season-names.mts",
     "dist:win": "electron-vite build && electron-builder --win",
     "dist:mac": "electron-vite build && electron-builder --mac"
   },

@@ -229,4 +229,4 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Anime t
 
 ## License
 
-[MIT](LICENSE) © 2026 Brandon Ng. FFmpeg, which comes with the app, is licensed under the GPL, version 3 or later.
+[MIT](LICENSE)
