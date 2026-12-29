@@ -4,6 +4,10 @@ A desktop app for Windows and macOS that renames movie and TV episode files, fil
 
 My video files rarely have the names Jellyfin expects. Some are also named after IMDb, but Jellyfin uses TMDB. I made this app to match each file on TMDB, then name it and place it where Jellyfin can find the right movie or show.
 
+![The main window, with an episode selected and its current and new filename](docs/screenshots/main-window.png)
+
+*Each file shows its match, its new name and the folder it moves to.*
+
 ## Features
 
 - Reads the title, year, season and episode from the filename and its folders
@@ -54,6 +58,10 @@ The token is stored encrypted on your computer. You can change or remove it in *
 
 Nothing is written to your files until you apply.
 
+![The Review changes dialog, listing old and new filenames, details and folders](docs/screenshots/review-changes.png)
+
+*Every change is listed before you apply it.*
+
 ### Fixing a match
 
 Click **Change match** and search by name, or paste a link or ID:
@@ -68,7 +76,11 @@ Click **Change match** and search by name, or paste a link or ID:
 
 The new match applies to that file. Check **Use the show I pick for all** to include the other files with the same name, and **Remember this** to use it again on later scans.
 
-Some series are listed on TMDB as a season of a bigger show. Power Rangers Mystic Force is season 14 of Power Rangers (1993), for example. Search for the bigger show, then enter the season in **Put them all in season**.
+Some series are listed on TMDB as a season of a bigger show. Power Rangers Mystic Force is season 14 of Power Rangers (1993), for example. Search for the bigger show, then enter the season in **Put them all in season**. Or paste the series' IMDb link: when TMDB has no link to it, the app finds its title on Wikidata, searches TMDB for that title, and lists a season with the same name first. Check the result before you pick it.
+
+![The Change match dialog, with an IMDb link and the closest TMDB results](docs/screenshots/change-match.png)
+
+*An IMDb link for Mystic Force finds season 14 of Power Rangers (1993).*
 
 ### File settings
 
@@ -87,12 +99,20 @@ These apply to the checked files in the folder and its subfolders.
 - **Move videos**: move the videos into the Jellyfin layout, or leave them where they are.
 - **Specials**: shown when specials are kept outside `Season 00`. Leave them with their season, or place them in `Season 00`.
 - **Library**, **Show folder**, **Season folder**: where the folders go and how they're named.
-- **Theme music**, **Backdrop videos**: files to copy into the show folder.
+- **Theme songs**, **Theme videos**, **Backdrop images**: play or view, add, rename, replace or remove this folder's own. Images and videos open in a preview with those buttons. Pick a ready-made name such as `theme-op` or `S2Intro`, or type one. The app saves each file where Jellyfin looks for that name. The app asks before it marks a file for deletion, and nothing is deleted until you apply. On network drives it's deleted for good, because they have no Recycle Bin.
 - **Filenames**: keep the current names, or rename with a pattern.
 - **Fields to write**: none, all, or the ones you pick.
 - **.nfo file**: write one for every checked file, or none.
 
 The top of the panel counts what applying would change. Under it, files that need review are grouped by problem.
+
+If a folder has both theme songs and theme videos, Jellyfin plays the videos. Theme videos are saved in a folder called `backdrops`, which is where Jellyfin looks for them.
+
+Click a series above its seasons to see every folder it has, rename the season folders, and set the themes and backdrops of the whole show. Folders you haven't opened are only listed by name. Click **Scan…** to add one to the list.
+
+![The series panel, with season folders, theme songs, theme videos and backdrop images](docs/screenshots/series-settings.png)
+
+*The folders, themes and backdrops of a series.*
 
 ### Defaults
 
@@ -130,6 +150,14 @@ Movies/
 - Files with the same name as the video (subtitles, `.nfo`, thumbnails) move with it.
 - Existing files are never overwritten. That video is skipped instead.
 - Files can only move within the same drive or network share.
+
+### Movie versions, parts and extras
+
+- **Versions** such as `- 1080p` or `- Directors Cut` keep their label. With several in one movie folder, each name starts with the folder's exact name, which Jellyfin needs to group them.
+- **Parts** such as `cd1` and `part2`, and **3D tags** such as `3D HSBS`, stay in the name.
+- **Subtitles, audio tracks and artwork** named after a video are renamed and moved with it.
+- **Trailers, samples and extras**, for shows too, aren't listed. They stay in their folder and go with it when the whole folder moves.
+- **Blu-ray and DVD folders** (`BDMV`, `VIDEO_TS`) aren't listed, because their files only play with their original names.
 
 ## Supported formats
 
@@ -177,7 +205,7 @@ npm run dev
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the app with live reload |
+| `npm run dev` | Start the app with live reload. It closes and reopens by itself when background code changes, so don't apply changes to real videos in it |
 | `npm run typecheck` | Check types |
 | `npm test` | Run the tests in `scripts/` |
 | `npm run dist:win` | Build the Windows installer and portable app into `dist/` |
@@ -197,7 +225,7 @@ scripts/      Tests
 
 ## Credits
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Anime titles are looked up with the [AniList](https://anilist.co) API. This app is not affiliated with Jellyfin.
+This product uses the TMDB API but is not endorsed or certified by TMDB. Anime titles are looked up with the [AniList](https://anilist.co) API. Titles of IMDb IDs that TMDB doesn't know come from [Wikidata](https://www.wikidata.org), and their descriptions and pictures from [Wikipedia](https://en.wikipedia.org). This app is not affiliated with Jellyfin.
 
 ## License
 

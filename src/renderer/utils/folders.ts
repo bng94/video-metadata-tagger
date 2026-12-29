@@ -79,6 +79,8 @@ export interface FolderState {
   status: FolderStatus
   /** How many matched videos aren't in a folder Jellyfin reads as theirs. */
   misplaced: number
+  /** What the folder holds. Missing when it has both movies and episodes. */
+  kind?: MoveTarget['kind']
 }
 
 interface FolderStatusOptions {
@@ -96,10 +98,11 @@ export const folderStatus = ({ group, lookups, edits, opts }: FolderStatusOption
     return t ? [{ path: f.path, t }] : []
   })
   if (!targets.length) return undefined
-  if (targets.every(({ path, t }) => inPlace(path, t))) return { status: 'matches', misplaced: 0 }
+  const kind = targets.every(({ t }) => t.kind === targets[0].t.kind) ? targets[0].t.kind : undefined
+  if (targets.every(({ path, t }) => inPlace(path, t))) return { status: 'matches', misplaced: 0, kind }
   const misplaced = targets.filter(({ path, t }) => !inLayout(path, t)).length
-  if (!misplaced) return { status: 'readable', misplaced }
-  return { status: misplaced === targets.length ? 'outside' : 'partly', misplaced }
+  if (!misplaced) return { status: 'readable', misplaced, kind }
+  return { status: misplaced === targets.length ? 'outside' : 'partly', misplaced, kind }
 }
 
 /** The short note after a folder's name in the file list and detail pane. */
@@ -108,7 +111,8 @@ export const folderStatusText = (state: FolderState | undefined): string | undef
   if (state.status === 'matches') return 'in place'
   if (state.status === 'readable') return 'Jellyfin folder'
   if (state.status === 'partly') return `${state.misplaced} belong${state.misplaced === 1 ? 's' : ''} in another folder`
-  return 'not in a Jellyfin show folder'
+  if (!state.kind) return 'not in a Jellyfin folder'
+  return `not in a Jellyfin ${state.kind === 'movie' ? 'movie' : 'show'} folder`
 }
 
 interface FolderMoveChange {
