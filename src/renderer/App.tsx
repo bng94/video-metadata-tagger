@@ -45,7 +45,7 @@ const mergeFiles = (list: MediaFile[], more: MediaFile[]): MediaFile[] =>
 /** What a scan carries over from the one before, by lowercase path. Nothing: everything starts fresh. */
 interface ScanMemory {
   /** Files that keep their match and every edit, so they aren't looked up again. */
-  kept?: Map<string, { match: Match; edit: FileEdit }>
+  kept?: Map<string, { match: Match; edit: FileEdit; isDismissed?: boolean }>
   /** Edits whose choices (checked, name style, fields left out) go on top of the new match. */
   choices?: Map<string, FileEdit>
   /** Theme music and backdrops still to be copied, by folder. */
@@ -332,7 +332,7 @@ const App = () => {
           const k = kept.get(f.path.toLowerCase())
           return k ? [{ path: f.path, ...k }] : []
         })
-        setLookups(Object.fromEntries(known.map((k) => [k.path, { status: 'done', match: k.match }])))
+        setLookups(Object.fromEntries(known.map((k) => [k.path, { status: 'done', match: k.match, isDismissed: k.isDismissed }])))
         setEdits(Object.fromEntries(known.map((k) => [k.path, k.edit])))
         setExtras(extrasLeft)
         // What was open stays open while it's still there.
@@ -594,6 +594,12 @@ const App = () => {
     if (edits[path]?.specialHome === undefined) setMoving(path, isMoving)
     else setMoveChoice(path, isMoving ? 'move' : undefined)
   }
+  /** Hides "Not found on TMDB" for a file that's meant to have no match. Looking it up again, as a rescan does, brings it back. */
+  const dismissNoMatch = (path: string) =>
+    setLookups((all) => {
+      const l = all[path]
+      return l?.status === 'done' ? { ...all, [path]: { ...l, isDismissed: true } } : all
+    })
   /** Hides the tip under Folder, also after a restart. A file that's recommended to move stays put from then on. */
   const dismissTip = (path: string) => {
     const isOptional = edits[path]?.specialHome !== undefined
@@ -828,7 +834,7 @@ const App = () => {
         const path = nowAt(f.path)
         const r = resultOf.get(f.path)
         if (!r?.isOk) {
-          kept.set(path.toLowerCase(), { match: l.match, edit: withFolderMove({ path, edit, match: l.match, opts: moveOpts }) })
+          kept.set(path.toLowerCase(), { match: l.match, isDismissed: l.isDismissed, edit: withFolderMove({ path, edit, match: l.match, opts: moveOpts }) })
           continue
         }
         // Applying it settles an uncertain match.
@@ -836,7 +842,7 @@ const App = () => {
         const next = afterApplying({ file: { ...f, path, name: baseName(path) }, edit, match, isNfoWritten: !r.warning })
         // Its move is done, so from here it's up to the defaults again.
         const isFolderMoving = moved.has(path.toLowerCase()) ? startedWith.current.isMoving : edit.isFolderMoving
-        kept.set(path.toLowerCase(), { match, edit: withFolderMove({ path, edit: next, match, opts: moveOpts, isFolderMoving }) })
+        kept.set(path.toLowerCase(), { match, isDismissed: l.isDismissed, edit: withFolderMove({ path, edit: next, match, opts: moveOpts, isFolderMoving }) })
       }
       return scan(src, { kept, choices, extras: Object.fromEntries(extrasLeft.map(({ dir, picks }) => [throughFolders(dir), picks.map(followed)])) })
     }
@@ -1058,6 +1064,7 @@ const App = () => {
               movingHere={pending.flatMap((i) => (i.move && parentDir(i.path) === siblingDir ? [{ path: i.path, move: i.move }] : []))}
               onMoving={(isMoving) => setFileMoving(selectedFile.path, isMoving)}
               onDismissTip={() => dismissTip(selectedFile.path)}
+              onDismissNoMatch={() => dismissNoMatch(selectedFile.path)}
               onChangeMatch={() => setMatchFor({ file: selectedFile })}
               onRetry={() => runLookup(selectedFile)}
             />

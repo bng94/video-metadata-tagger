@@ -4,7 +4,7 @@
 import { baseName, inLayout, parentDir, seasonFolderName, type MoveOptions } from '@shared/library'
 import type { Problem } from '@shared/problems'
 import type { MediaFile } from '@/types'
-import { episodeCode, episodeOf, hasChanges, hasOpenSpotConflict, idsApply, moveTarget, seasonOf, type FileEdit, type LookupState } from './edits'
+import { episodeCode, episodeOf, hasChanges, hasOpenSpotConflict, idsApply, matchKey, moveTarget, seasonOf, type FileEdit, type LookupState } from './edits'
 import { folderStatus, groupByFolder } from './folders'
 
 interface ProblemOptions {
@@ -17,12 +17,12 @@ interface ProblemOptions {
 
 /** The file's own problem with its match, if it has one. */
 const matchProblem = (lookup: LookupState, edit: FileEdit | undefined): Problem | undefined => {
-  if (lookup.status === 'error') return { kind: 'error', label: 'Error', text: 'Lookup failed', detail: `${lookup.error} Try again above.`, isBad: true }
+  if (lookup.status === 'error') return { kind: 'error', label: 'Error', text: 'Lookup failed', detail: lookup.error, isBad: true }
   if (lookup.status !== 'done') return undefined
   const { match } = lookup
   const { confidence, type, naming } = match
-  if (confidence === 'none') return { kind: 'none', label: 'No match', text: 'Not found on TMDB', detail: `${match.note ?? 'Nothing found.'} Use Search manually above to pick a match.`, isBad: true }
-  if (confidence !== 'check') return undefined
+  if (confidence === 'none') return lookup.isDismissed ? undefined : { kind: 'none', label: 'No match', text: 'Not found on TMDB', detail: match.note ?? 'Nothing found.', isBad: true }
+  if (confidence !== 'check' || edit?.keptMatch === matchKey(match)) return undefined
 
   const doubt = match.doubt ?? { kind: 'match' as const, text: `May be the wrong ${type === 'movie' ? 'movie' : 'show'}` }
   // A season and episode typed on the Details tab answer these two.
@@ -31,9 +31,7 @@ const matchProblem = (lookup: LookupState, edit: FileEdit | undefined): Problem 
 
   const why = (match.note ?? "The app isn't sure this is the right one.").replace(/ (Check it is the right (one|episode)|Use Change match to pick the right episode)\./g, '')
   const typed = isTyped ? ` Details now says ${episodeCode(seasonOf(edit, match)!, episodeOf(edit, match)!)}, but the new name still comes from ${naming?.code ?? 'the match'}.` : ''
-  const next = edit?.isIncluded
-    ? " It's checked, so it's applied as it is. Use Change match above if it's wrong."
-    : " Use Change match above to pick the right one, or check the file in the list if it's right."
+  const next = edit?.isIncluded ? " It's checked, so it's applied as it is." : ''
   return { ...doubt, label: doubt.kind === 'match' ? 'Check match' : 'Check episode', detail: why + typed + next }
 }
 
@@ -55,7 +53,7 @@ export const findProblems = ({ files, lookups, edits, locked, opts }: ProblemOpt
         continue
       }
       if (edit && lookup.status === 'done' && hasOpenSpotConflict({ file, edit, match: lookup.match })) {
-        found.set(file.path, { kind: 'spot', label: 'Check .nfo', text: 'Two spots in its .nfo', detail: 'Its .nfo lists it both after one season and before another. Pick which one to keep on the .nfo tab.' })
+        found.set(file.path, { kind: 'spot', label: 'Check .nfo', text: 'Two spots in its .nfo', detail: 'Its .nfo lists it both after one season and before another. Pick which one to keep.' })
         continue
       }
       if (!isPartly || !edit || edit.shouldMove || edit.moveChoice === 'stay' || lookup.status !== 'done') continue
@@ -81,7 +79,7 @@ export const findDone = ({ files, lookups, edits, locked, opts, problems }: Prob
   const isDone = (file: MediaFile) => {
     const lookup = lookups[file.path]
     const edit = edits[file.path]
-    if (!edit || lookup?.status !== 'done' || problems.has(file.path) || locked.has(file.path) || hasChanges(file, edit)) return false
+    if (!edit || lookup?.status !== 'done' || lookup.match.confidence === 'none' || problems.has(file.path) || locked.has(file.path) || hasChanges(file, edit)) return false
     // In a folder that's out of place as a whole. The folder says so, but its files aren't done either.
     const target = moveTarget({ edit, match: lookup.match, opts })
     return !target || edit.moveChoice === 'stay' || inLayout(file.path, target)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1
+
+### New
+
+- Keep an uncertain match with one click, which checks the file and clears its warning
+- Dismiss "Not found on TMDB" for videos that aren't meant to have a match, until the next rescan
+
+### Improved
+
+- Change match, Search manually and Try again are now inside the warning they fix
+- The warning about two spots in a `.nfo` has a button that opens the .nfo tab
+
 ## 1.1.0
 
 ### New

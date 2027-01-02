@@ -1,8 +1,8 @@
 {
   "name": "video-metadata-tagger",
   "productName": "Video Metadata Tagger",
-  "version": "1.1.0",
-  "description": "Rename video files and fill in their metadata (title, year, episode, cast and more) from TMDB, ready for Plex and Jellyfin.",
+  "version": "1.1.1",
+  "description": "Desktop app for Windows and macOS that renames movies and TV episodes, fills in their metadata from TMDB, and sorts them into folders for Jellyfin.",
   "author": { "name": "Brandon Ng", "url": "https://github.com/bng94" },
   "homepage": "https://github.com/bng94/video-metadata-tagger",
   "license": "MIT",

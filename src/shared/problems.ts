@@ -73,7 +73,7 @@ const describe = (kind: ProblemKind, found: Problem[]): Pick<ProblemGroup, 'titl
     case 'episode':
       return describeEpisodes(found)
     case 'title':
-      return { title: `${n} title${isOne ? ' differs' : 's differ'} from TMDB`, hint: "Open a file to compare them. Check it in the list if it's right." }
+      return { title: `${n} title${isOne ? ' differs' : 's differ'} from TMDB`, hint: "Open a file to compare them, then keep its match or change it." }
     case 'several':
       return { title: `${files(n)} hold${isOne ? 's' : ''} more than one episode`, hint: 'Only the first is matched, and the new name leaves out the rest.' }
     case 'part':
@@ -83,7 +83,7 @@ const describe = (kind: ProblemKind, found: Problem[]): Pick<ProblemGroup, 'titl
     case 'missing':
       return { title: `${n} episode${isOne ? " isn't" : "s aren't"} on TMDB`, hint: 'Open a file and use Change match to pick another one.' }
     case 'match':
-      return { title: `${n} match${isOne ? '' : 'es'} may be wrong`, hint: "Open a file and use Change match, or check it in the list if it's right." }
+      return { title: `${n} match${isOne ? '' : 'es'} may be wrong`, hint: 'Open a file to keep its match or change it.' }
     case 'folder':
       return { title: `${n} video${isOne ? ' belongs' : 's belong'} in ${found[0].place}`, hint: `Pick Move under Move videos to put ${isOne ? 'it' : 'them'} there.` }
     case 'spot':

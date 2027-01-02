@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CONTAINER_NOTES,
   FIELD_GROUPS,
@@ -30,6 +30,7 @@ import {
   finalName,
   hasCleanNfoTitle,
   idsApply,
+  matchKey,
   moveTarget,
   nfoData,
   nfoKind,
@@ -81,6 +82,8 @@ interface DetailPaneProps {
   onMoving: (isMoving: boolean) => void;
   /** Hides the tip under Folder and leaves the file where it is. */
   onDismissTip: () => void;
+  /** Hides "Not found on TMDB" until the next rescan. */
+  onDismissNoMatch: () => void;
   onChangeMatch: () => void;
   onRetry: () => void;
 }
@@ -108,6 +111,7 @@ const DetailPane = (props: DetailPaneProps) => {
     movingHere,
     onMoving,
     onDismissTip,
+    onDismissNoMatch,
     onChangeMatch,
     onRetry,
   } = props;
@@ -117,6 +121,7 @@ const DetailPane = (props: DetailPaneProps) => {
   const ext = file.ext.replace(".", "").toUpperCase();
   const [tab, setTab] = useState<Tab>("details");
   const [isRenumbering, setIsRenumbering] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const facts = [
     file.info.duration,
@@ -553,6 +558,46 @@ const DetailPane = (props: DetailPaneProps) => {
         ? "Movie"
         : "";
 
+  // ---- Warning: what settles it is in its box, and back in the header once it's gone ----
+  /** A file in the wrong folder has its tip in the Folder row. */
+  const warning = problem?.kind === "folder" ? undefined : problem;
+  const isMatchWarning = !!warning && warning.kind !== "spot";
+  /** There's an episode or movie to keep. */
+  const canKeep =
+    isMatched &&
+    isMatchWarning &&
+    warning.kind !== "number" &&
+    warning.kind !== "missing";
+  const keepMatch = () =>
+    onChange((x) => ({
+      ...x,
+      keptMatch: matchKey(match!),
+      isIncluded: true,
+      isCheckPicked: true,
+    }));
+  /** Kept, or dismissed without one. */
+  const isSettledMatch =
+    !!match && (!isMatched || edit?.keptMatch === matchKey(match));
+  const openNfoTab = () => {
+    setTab("nfo");
+    // Once the tab is drawn, so there's room to scroll to it.
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView());
+  };
+  const matchButtons = (
+    <>
+      {lookup?.status === "error" && (
+        <button className="btn small" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+      {lookup && lookup.status !== "loading" && (
+        <button className="btn small" onClick={onChangeMatch}>
+          {isMatched ? "Change match" : "Search manually"}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="pane">
       <header className="dp-head">
@@ -564,16 +609,7 @@ const DetailPane = (props: DetailPaneProps) => {
           )}
         </div>
         <div className="dp-head-actions">
-          {lookup?.status === "error" && (
-            <button className="btn small" onClick={onRetry}>
-              Try again
-            </button>
-          )}
-          {lookup && lookup.status !== "loading" && (
-            <button className="btn small" onClick={onChangeMatch}>
-              {isMatched ? "Change match" : "Search manually"}
-            </button>
-          )}
+          {!isMatchWarning && matchButtons}
           <ViewButton path={file.path} kind="file" />
           <button
             className="btn small ghost"
@@ -584,18 +620,36 @@ const DetailPane = (props: DetailPaneProps) => {
           </button>
         </div>
       </header>
-      {/* A file in the wrong folder has its tip in the Folder row. */}
-      {problem && problem.kind !== "folder" && (
+      {warning && (
         <Warning
-          title={problem.text}
-          icon={problem.isBad ? "error" : "warning"}
-          isBad={problem.isBad}
+          title={warning.text}
+          icon={warning.isBad ? "error" : "warning"}
+          isBad={warning.isBad}
+          onDismiss={warning.kind === "none" ? onDismissNoMatch : undefined}
+          actions={
+            isMatchWarning ? (
+              <>
+                {canKeep && (
+                  <button className="btn small" onClick={keepMatch}>
+                    Keep this match
+                  </button>
+                )}
+                {matchButtons}
+              </>
+            ) : (
+              tab !== "nfo" && (
+                <button className="btn small" onClick={openNfoTab}>
+                  Open .nfo tab
+                </button>
+              )
+            )
+          }
         >
-          <p>{problem.detail}</p>
+          <p>{warning.detail}</p>
         </Warning>
       )}
-      {/* A note on a match that's fine otherwise, or on a locked file. */}
-      {match?.note && (!problem || problem.kind === "folder") && (
+      {/* A note on a match that's fine otherwise. Once an uncertain one is kept or dismissed, its note is settled too. */}
+      {match?.note && !warning && !isSettledMatch && (
         <div className="note">{match.note}</div>
       )}
       {naming?.part && edit && !hasCleanNfoTitle(file) && (
@@ -817,7 +871,12 @@ const DetailPane = (props: DetailPaneProps) => {
         </p>
       )}
 
-      <div className="tabs" role="tablist" aria-label="What gets written">
+      <div
+        ref={tabsRef}
+        className="tabs"
+        role="tablist"
+        aria-label="What gets written"
+      >
         <button
           role="tab"
           aria-selected={tab === "details"}

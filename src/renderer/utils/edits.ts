@@ -19,6 +19,8 @@ export interface FileEdit {
   isIncluded: boolean
   /** The user checked or unchecked it, so a new match or a rescan leaves it that way. */
   isCheckPicked?: boolean
+  /** The uncertain match the user said is right, as matchKey gives it. Another match is asked about again. */
+  keptMatch?: string
   shouldRename: boolean
   /** New name without the extension; the file keeps its own extension. */
   rename: string
@@ -104,7 +106,8 @@ export const withTypedName = ({ file, edit, name }: Omit<FileContext, 'match'> &
 
 export type LookupState =
   | { status: 'loading' }
-  | { status: 'done'; match: Match }
+  /** isDismissed: "Not found on TMDB" was dismissed. A new lookup asks again. */
+  | { status: 'done'; match: Match; isDismissed?: boolean }
   | { status: 'error'; error: string }
 
 type SeasonStyle = Pick<FileEdit, 'seasonLabel' | 'isSeasonPadded' | 'labelSeason' | 'isLabelDefault'>
@@ -159,6 +162,9 @@ export const withDefaultName = ({ file, edit, match, defaults }: FileContext & {
   return defaults.pattern.trim() ? withPattern({ file, edit: automatic, match, pattern: defaults.pattern }) : automatic
 }
 
+/** Tells one match from another: the movie, or the show with its season and episode. */
+export const matchKey = ({ type, id, values }: Match): string => [type, id, values.season, values.episode].join(':')
+
 /** What a file starts with after a fresh match, going by Settings > Defaults. */
 export const editFromMatch = ({ file, match, defaults }: { file: MediaFile; match: Match; defaults: Defaults }): FileEdit => {
   const fields: FileEdit['fields'] = {}
@@ -198,7 +204,7 @@ const isDeclined = (f: FieldEdit | undefined): boolean => !!f && !f.isOn && (f.i
  * so a name or value typed by hand for the old one is dropped.
  */
 export const withEarlierChoices = ({ file, edit, match, earlier }: FileContext & { earlier: FileEdit }): FileEdit => {
-  let next: FileEdit = { ...edit, shouldWriteNfo: earlier.isNfoWaiting ? edit.shouldWriteNfo : earlier.shouldWriteNfo, libraryRoot: earlier.libraryRoot, isFolderMoving: earlier.isFolderMoving, isSpecialLeft: earlier.isSpecialLeft }
+  let next: FileEdit = { ...edit, shouldWriteNfo: earlier.isNfoWaiting ? edit.shouldWriteNfo : earlier.shouldWriteNfo, libraryRoot: earlier.libraryRoot, isFolderMoving: earlier.isFolderMoving, isSpecialLeft: earlier.isSpecialLeft, keptMatch: earlier.keptMatch }
   if (earlier.isCheckPicked) next = { ...next, isIncluded: earlier.isIncluded, isCheckPicked: true }
   const style = styleChoice(earlier)
   const isPicked = (s: StyleChoice) => s === 'keep' || s === 'pattern'

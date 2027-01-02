@@ -46,10 +46,10 @@ The token is stored encrypted on your computer. You can change or remove it in *
    | --- | --- |
    | Matched | Found on TMDB, with changes left to apply |
    | Done | Found on TMDB, with nothing left to change. The name, details and folder are all set up for Jellyfin |
-   | Check match, Check episode | Probably right, but confirm it before you check the file |
+   | Check match, Check episode | Probably right, but look it over. Click **Keep this match** if it's right, or **Change match** if it isn't |
    | Wrong folder | Belongs in a different folder from the videos around it |
    | Check .nfo | A special's `.nfo` lists it in two spots. Pick one on its **.nfo** tab. The app also catches this if Jellyfin or you add the second one while it's open |
-   | No match | Nothing found. Use **Change match** to search |
+   | No match | Nothing found. Click **Search manually**, or dismiss the warning if that's expected |
 
    A short reason appears under the filename, and the file's panel explains it in full. **Needs review** lists only the files with a problem, and the count of checked files stays the same on both tabs.
 
@@ -187,7 +187,7 @@ To uninstall, use **Settings > Uninstall** and choose whether to keep this folde
 | Problem | Fix |
 | --- | --- |
 | "TMDB rejected that token" | Use the API Read Access Token, not the API Key. |
-| A show, movie or anime isn't found | Click **Change match** and search its English title. |
+| A show, movie or anime isn't found | Click **Search manually** and search its English title. |
 | A file is in use, or the drive can't be reached | Close the player or Explorer's preview pane, or reconnect the drive, then click **Try again**. It only redoes what's missing. |
 | Windows still shows the old details | Press F5 in the folder. |
 | Jellyfin still shows "(1)" in a two-part episode's title | Turn on `.nfo` for it, apply, then refresh the show in Jellyfin. |

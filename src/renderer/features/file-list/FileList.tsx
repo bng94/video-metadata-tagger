@@ -35,6 +35,8 @@ interface FileListProps {
 const Status = ({ lookup, problem, isDone }: { lookup?: LookupState; problem?: Problem; isDone: boolean }) => {
   if (!lookup || lookup.status === 'loading') return <span className="pill">Looking up…</span>
   if (problem) return <span className={problem.isBad ? 'pill bad' : 'pill warn'}>{problem.label}</span>
+  // Its warning was dismissed.
+  if (lookup.status === 'done' && lookup.match.confidence === 'none') return <span className="pill">No match</span>
   if (isDone) return <span className="pill ok" title="Its name, details and folder are all as planned.">Done</span>
   return <span className="pill" title="Found on TMDB, with changes left to apply.">Matched</span>
 }

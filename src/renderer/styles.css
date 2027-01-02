@@ -552,7 +552,7 @@ ul.about-list { list-style: none; padding: 0; }
 .change-summary .warn { background: var(--warn-bg); }
 .change-summary .warn :is(strong, span) { color: var(--warn); }
 
-/* What's off: outlined, no buttons. Used in the file and folder panels. */
+/* What's off, outlined. Used in the file and folder panels. */
 .warning { margin-top: 16px; border: 1px solid var(--warn); border-radius: 8px; overflow: hidden; font-size: 13px; overflow-wrap: anywhere; }
 .warning.bad { border-color: var(--bad); }
 .warning-head { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; color: var(--warn); }
@@ -560,6 +560,10 @@ ul.about-list { list-style: none; padding: 0; }
 .warning-head strong { font-weight: 600; }
 .warning p { margin: -6px 14px 12px 40px; font-size: 12px; line-height: 1.5; color: var(--warn); }
 .warning.bad :is(.warning-head, p) { color: var(--bad); }
+.warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 14px 12px 40px; }
+.warning-dismiss { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -2px -6px -2px auto; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.warning-dismiss svg { margin: 0; }
+.warning-dismiss:hover { background: var(--hover); }
 .problem-group { border-top: 1px solid var(--border); }
 .problem-group summary { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 10px; padding: 9px 14px; cursor: pointer; list-style: none; }
 .problem-group summary::before { content: '▸'; color: var(--text-2); }
